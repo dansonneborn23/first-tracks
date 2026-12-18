@@ -14,7 +14,7 @@
   "use strict";
   const T = THREE, C = SkiCore;
   const PATCH_N = 176, PATCH_CELL = 1, PATCH_HALF = PATCH_N * PATCH_CELL / 2, PATCH_SNAP = 16;
-  const CHUNK = 48, TREE_R = 258, TREE_NEAR = 92, MAX_TREES = 9000, MAX_NEAR = 1500, MAX_BARE = 7000, TRACK_N = 640;
+  const CHUNK = 48, TREE_R = 258, TREE_NEAR = 92, MAX_TREES = 9000, MAX_NEAR = 1500, MAX_BARE = 7000, TRACK_N = 2600;    // tracks: 2600 pieces of 0.45 m, over a kilometre of them
   const SHELLS = [1.5, 4.5, 7.5, 10.5, 13.5];
   const DEG = Math.PI / 180;
 
@@ -301,8 +301,8 @@
     }`;
 
   const TRACK_VS = `attribute float aA; varying float vA; varying vec3 vW; void main() { vA = aA; vW = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`;
-  const TRACK_FS = GL_COMMON + `varying float vA; varying vec3 vW;
-    void main() { if (vA < 0.01) discard; float sh = texture2D(uShade, shadeUV(vW.xz)).r; vec3 c = vec3(0.86, 0.9, 0.96) * (uSunCol * 0.2 * sh + uAmb * 0.62); gl_FragColor = vec4(fog(c, vW), vA); }`;
+  const TRACK_FS = GL_COMMON + `varying float vA; varying vec3 vW; uniform float uTrackK;
+    void main() { if (vA < 0.01) discard; float sh = texture2D(uShade, shadeUV(vW.xz)).r; vec3 c = vec3(0.86, 0.9, 0.96) * uTrackK * (uSunCol * 0.2 * sh + uAmb * 0.62); gl_FragColor = vec4(fog(c, vW), vA); }`;
   const SPRAY_VS = `attribute vec3 aPS; varying vec2 vA; uniform float uScale;
     void main() { vA = aPS.yz; vec4 mv = viewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * mv; gl_PointSize = min(150., aPS.x * uScale / max(0.3, -mv.z)); }`;
   const SPRAY_FS = `varying vec2 vA; uniform vec3 uCol;
@@ -479,7 +479,7 @@
     // uniforms every world shader shares
     const U = {
       uSun: { value: new T.Vector3(0, 1, 0) }, uSunCol: { value: new T.Vector3(1, 1, 1) }, uAmb: { value: new T.Vector3(0.4, 0.5, 0.7) },
-      uFogCol: { value: new T.Vector3(0.7, 0.8, 0.9) }, uFogDen: { value: 0.0001 }, uMaskT: { value: new T.Vector4() }, uShadeT: { value: new T.Vector4() },
+      uFogCol: { value: new T.Vector3(0.7, 0.8, 0.9) }, uFogDen: { value: 0.0001 }, uTrackK: { value: 1 }, uMaskT: { value: new T.Vector4() }, uShadeT: { value: new T.Vector4() },
       uBounds: { value: new T.Vector4() }, uMask: { value: null }, uShade: { value: null },
       uPatch: { value: new T.Vector3(0, 0, PATCH_HALF) }, uTreeC: { value: new T.Vector3(1e9, 1e9, TREE_R) }, uTreeline: { value: 1e6 }, uGlit: { value: 1 }, uTime: { value: 0 }, uTreeSnow: { value: 0.7 },
       uForest: { value: new T.Vector4(0, 1, 0, 0) }, uPine: { value: 0 }, uBark: { value: 0 },
@@ -779,7 +779,7 @@
       for (let i = 0; i < TRACK_N; i++) idx.set([4 * i, 4 * i + 1, 4 * i + 2, 4 * i + 1, 4 * i + 3, 4 * i + 2], 6 * i);
       const geo = new T.BufferGeometry(); geo.setAttribute("position", new T.BufferAttribute(pos, 3).setUsage(T.DynamicDrawUsage)); geo.setAttribute("aA", new T.BufferAttribute(al, 1).setUsage(T.DynamicDrawUsage)); geo.setIndex(new T.BufferAttribute(idx, 1));
       const mesh = new T.Mesh(geo, trackM); mesh.frustumCulled = false; mesh.renderOrder = 0; scene.add(mesh);
-      return { pos, al, geo, next: 0, has: false, lx: 0, ly: 0, lz: 0, rx: 0, ry: 0, rz: 0 };
+      return { pos, al, geo, next: 0, has: false, full: true, lx: 0, ly: 0, lz: 0, rx: 0, ry: 0, rz: 0 };
     });
     let trackX = 1e9, trackZ = 1e9;
     function layTracks(r) {
@@ -788,20 +788,24 @@
       if (d < 0.45 && tracks[0].has) return;
       trackX = r.x; trackZ = r.z;
       const hs = Math.hypot(r.vx, r.vz) || 1, tx = r.vx / hs, tz = r.vz / hs, px = -tz, pz = tx, ski = r.kit === "ski";
-      const a = Math.min(0.5, 0.16 + 0.22 * Math.abs(r.lean) + 0.2 * (1 - r.groom)), w = g.world;
+      const a = Math.min(0.5, 0.16 + 0.22 * Math.abs(r.lean) + 0.2 * (1 - r.groom)) * (g.view === "aerial" ? 1.5 : 1), w = g.world;   // from above the line is the point: drawn stronger
       for (let k = 0; k < 2; k++) {
-        const t = tracks[k], off = ski ? (k ? 0.17 : -0.17) : 0, hw = ski ? 0.055 : k ? 0 : 0.11 + 0.06 * Math.abs(Math.sin(r.yaw - Math.atan2(tx, -tz)));
+        const t = tracks[k], off = ski ? (k ? 0.17 : -0.17) : 0, hw = (ski ? 0.055 : k ? 0 : 0.11 + 0.06 * Math.abs(Math.sin(r.yaw - Math.atan2(tx, -tz)))) * (g.view === "aerial" ? 1.5 : 1);
         if (!hw) { t.has = false; continue; }
         const lx = r.x + px * (off - hw), lz = r.z + pz * (off - hw), rx = r.x + px * (off + hw), rz = r.z + pz * (off + hw), ly = w.height(lx, lz) + 0.025, ry = w.height(rx, rz) + 0.025;
         if (t.has) {
           const i = t.next; t.next = (i + 1) % TRACK_N;
           t.pos.set([t.lx, t.ly, t.lz, t.rx, t.ry, t.rz, lx, ly, lz, rx, ry, rz], 12 * i); t.al.fill(a, 4 * i, 4 * i + 4);
-          t.geo.attributes.position.needsUpdate = true; t.geo.attributes.aA.needsUpdate = true;
+          // only the new piece goes to the card (the whole ribbon after a clear)
+          const P = t.geo.attributes.position, A = t.geo.attributes.aA;
+          if (t.full) { P.updateRange.offset = A.updateRange.offset = 0; P.updateRange.count = A.updateRange.count = -1; t.full = false; }
+          else { P.updateRange.offset = 12 * i; P.updateRange.count = 12; A.updateRange.offset = 4 * i; A.updateRange.count = 4; }
+          P.needsUpdate = true; A.needsUpdate = true;
         }
         t.has = true; t.lx = lx; t.ly = ly; t.lz = lz; t.rx = rx; t.ry = ry; t.rz = rz;
       }
     }
-    function clearTracks() { for (const t of tracks) { t.al.fill(0); t.has = false; t.geo.attributes.aA.needsUpdate = true; } }
+    function clearTracks() { for (const t of tracks) { t.al.fill(0); t.has = false; t.full = true; t.geo.attributes.aA.updateRange.offset = 0; t.geo.attributes.aA.updateRange.count = -1; t.geo.attributes.aA.needsUpdate = true; } }
 
     // ---- sky
     const skyM = new T.ShaderMaterial({ vertexShader: SKY_VS, fragmentShader: SKY_FS, uniforms: { uSun: U.uSun, uSunCol: U.uSunCol, uFogCol: U.uFogCol, uZen: { value: new T.Vector3() }, uHor: { value: new T.Vector3() }, uCloud: { value: 0.3 }, uTime: U.uTime }, depthWrite: false, side: T.BackSide });
@@ -815,6 +819,9 @@
     const cam = { y: 0, roll: 0, look: new T.Vector3(0, 0, -1), fov: 74, init: false, shake: 0, chase: 0 };
     g.catInfo = () => ({ n: wd ? wd.cats.length : 0, logo: !!(wd && wd.catLogo && wd.catLogo.userData && wd.catLogo.userData.ok), driving: !!g.cat && catCamOn, at: wd && wd.cats[0] ? wd.cats[0].grp.position.toArray() : null });
     g.seatCat = (prop) => { const c = wd && wd.cats.find(o => o.prop === prop); if (c) seatCat(c, prop.x, prop.z, prop.yaw); };
+    g.stationInfo = () => ({ unloads: wd ? wd.unloads : 0, deckTris: wd ? wd.deckTris : 0 });
+    g.view = "eye"; g.setView = (v) => { g.view = v === "aerial" ? "aerial" : "eye"; av.init = false; U.uTrackK.value = g.view === "aerial" ? 0.8 : 1; };
+    g.viewInfo = () => ({ view: g.view, on: av.on, me: me.visible, up: camera.position.y - (g.rider ? g.rider.y : 0), hands: hands.visible, tracks: tracks.map(t => t.next), trackN: TRACK_N });
     g.chaseInfo = () => ({ k: cam.chase, me: me.visible, kit: meKit.ski.visible ? "ski" : "board", legs: legs[0].shin.visible });
     const tmpE = new T.Euler(), tmpC = new T.Color(), pose = { x: 0, y: 0, z: 0, rot: 0, s: 0, up: true };
     const tmpV = new T.Vector3(), tmpM = new T.Matrix4(), tmpQ = new T.Quaternion(), tmpS = new T.Vector3(1, 1, 1), tmpP = new T.Vector3();
@@ -984,7 +991,63 @@
         c.fillStyle = "#b3161a"; c.fillRect(0, 0, 512, 172); c.strokeStyle = "#fff"; c.lineWidth = 8; c.strokeRect(10, 10, 492, 152); c.fillStyle = "#fff"; c.textAlign = "center";
         c.font = "900 74px Arial, Helvetica, sans-serif"; c.fillText("LOAD HERE", 256, 90); c.font = "700 32px Arial, Helvetica, sans-serif"; c.fillText("▼  lower the bar  ▼", 256, 138);
       })) }));
-      const towers = [], stations = [], cablePts = [], booths = [], loads = []; let nChairs = 0;
+      // The top station's own furniture, on its unloading deck (C.DECK: a platform under the arriving chairs
+      // and a ramp falling away ahead): the rubber mat and red unload board, hazard stripes on the ramp's lip,
+      // rails down the deck's sides, the attendant's control stand (stop button, phone, and the two tall
+      // emergency stop levers beside it), the low stop gate past the ramp for anyone still on the chair, and
+      // the UNLOAD HERE sign hung from the roof.
+      const unloadGeo = keep(mergeC((() => {
+        const X = C.CABLE_HALF, H = C.DECK.h, D = C.DECK, P = [bx(2.8, 0.05, 4.6, X, H + 0.025, -3.1, [0.1, 0.105, 0.115])];
+        for (let i = 0; i < 10; i++) P.push(bx(2.8, 0.012, 0.05, X, H + 0.056, -5.2 + i * 0.46, [0.05, 0.05, 0.055]));
+        P.push(bx(2.8, 0.07, 0.34, X, H + 0.05, -2.5, REDC));                                                                    // the unload board, where the rider stands up
+        for (let i = 0; i < 12; i++) P.push(bx(0.4, 0.05, 0.24, D.l0 + 0.2 + i * 0.4, H + 0.03, D.flat - 0.05, i % 2 ? IRONC : YELC));   // the ramp's lip
+        for (const x of [D.l0 + 0.05, D.l1 - 0.05]) {                                                                             // rails down both sides of the approach
+          for (const z of [-8.85, -7.4, -5.95]) P.push(cyl(0.04, 1.05, x, H + 0.52, z, YELC));
+          P.push(bx(0.06, 0.06, 3.0, x, H + 1.03, -7.4, YELC), bx(0.05, 0.05, 3.0, x, H + 0.58, -7.4, YELC));
+        }
+        const sx = X + 2.3, sz = -1.7;                                                                                           // the control stand
+        P.push(cyl(0.07, 1.0, sx, H + 0.5, sz, GREYC), bx(0.34, 0.06, 0.5, sx, H + 0.03, sz, IRONC), bx(0.26, 0.4, 0.62, sx - 0.02, H + 1.14, sz, [0.78, 0.78, 0.74], 0.28));
+        P.push(cyl(0.065, 0.06, sx - 0.17, H + 1.24, sz - 0.16, REDC, Math.PI / 2 - 0.28), cyl(0.035, 0.05, sx - 0.17, H + 1.24, sz + 0.06, [0.1, 0.55, 0.2], Math.PI / 2 - 0.28), cyl(0.035, 0.05, sx - 0.17, H + 1.24, sz + 0.2, YELC, Math.PI / 2 - 0.28));   // stop, start, slow
+        P.push(bx(0.1, 0.28, 0.16, sx + 0.02, H + 0.72, sz - 0.14, IRONC), bx(0.05, 0.2, 0.06, sx - 0.05, H + 0.74, sz - 0.14, [0.75, 0.1, 0.08]));   // the phone on the post
+        P.push(bx(0.36, 0.1, 0.7, sx, H + 0.05, sz + 1.0, IRONC), bx(0.3, 0.16, 0.6, sx, H + 0.16, sz + 1.0, [0.2, 0.21, 0.23]));    // the levers' quadrant
+        for (const [dz, th] of [[-0.17, 0.2], [0.17, -0.12]]) {                                                                  // two emergency stop levers, red grips, one thrown a little
+          const h = 1.0, cx = sx - Math.sin(th) * h / 2, cy = H + 0.22 + Math.cos(th) * h / 2;
+          P.push(cyl(0.024, h, cx, cy, sz + 1.0 + dz, [0.62, 0.64, 0.67], th), cyl(0.042, 0.24, sx - Math.sin(th) * (h - 0.1), H + 0.22 + Math.cos(th) * (h - 0.1), sz + 1.0 + dz, REDC, th));
+          P.push(bx(0.02, 0.34, 0.03, sx - Math.sin(th) * 0.55 - 0.045, H + 0.22 + Math.cos(th) * 0.55, sz + 1.0 + dz, IRONC, th));   // its latch rod
+        }
+        P.push(cyl(0.03, 1.5, sx + 0.25, H + 0.75, sz + 1.0, GREYC), bx(0.04, 0.3, 0.66, sx + 0.25, H + 1.52, sz + 1.0, IRONC));   // the post their plate hangs on
+        P.push(cyl(0.03, 0.34, 0.6, H - 0.02, 2.1, YELC), cyl(0.03, 0.34, 1.75, H - 0.02, 2.1, YELC), bx(1.15, 0.035, 0.035, 1.18, H + 0.1, 2.1, [0.95, 0.42, 0.05]));   // the stop gate, under the chairs as they turn
+        P.push(cyl(0.02, 1.35, D.l1 - 0.2, H + 0.66, -4.6, [0.62, 0.45, 0.24], 0.16), bx(0.27, 0.36, 0.03, D.l1 - 0.1, H + 0.2, -4.6, GREYC, 0.16));   // a shovel on the rail
+        P.push(bx(2.0, 0.72, 0.06, X, 4.62, -4.7, IRONC), cyl(0.025, 0.7, X - 0.8, 5.3, -4.7, GREYC), cyl(0.025, 0.7, X + 0.8, 5.3, -4.7, GREYC));   // the sign hangs at the roof's near edge, ahead of the bullwheel
+        return P;
+      })()));
+      // one sheet for both signs: UNLOAD HERE over the chairs (top half), the levers' plate (bottom half)
+      const [unloadSignGeo, stopPlateGeo] = (() => {
+        const X = C.CABLE_HALF, a = new T.PlaneGeometry(1.9, 0.64).rotateY(Math.PI).translate(X, 4.62, -4.735), b = new T.PlaneGeometry(0.62, 0.27).rotateY(-Math.PI / 2).translate(X + 2.3 + 0.228, C.DECK.h + 1.52, -0.7);
+        for (const [g, v0] of [[a, 0.5], [b, 0]]) { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, v0 + uv.getY(i) * 0.5); }
+        return [keep(a), keep(b)];
+      })();
+      const unloadSignM = keep(new T.MeshLambertMaterial({ map: keep(canvasTex(512, 344, (c) => {
+        c.fillStyle = "#14532d"; c.fillRect(0, 0, 512, 172); c.strokeStyle = "#fff"; c.lineWidth = 8; c.strokeRect(10, 10, 492, 152); c.fillStyle = "#fff"; c.textAlign = "center";
+        c.font = "900 66px Arial, Helvetica, sans-serif"; c.fillText("UNLOAD HERE", 256, 86); c.font = "700 30px Arial, Helvetica, sans-serif"; c.fillText("raise the bar  ·  keep tips up", 256, 136);
+        c.fillStyle = "#b3161a"; c.fillRect(0, 172, 512, 172); c.strokeStyle = "#ffd23f"; c.strokeRect(10, 182, 492, 152); c.fillStyle = "#ffd23f";
+        c.font = "900 62px Arial, Helvetica, sans-serif"; c.fillText("EMERGENCY", 256, 252); c.fillText("STOP", 256, 316);
+      })) }));
+      const towers = [], stations = [], cablePts = [], booths = [], loads = [], unloads = [], deckPos = [], deckCol = []; let nChairs = 0;
+      // the deck itself is cut to the ground under each station: snow on top, timber cribbing down its sides
+      const deckAt = (t) => {
+        const D = C.DECK, LAT = [D.l0, (D.l0 + D.l1) / 2, D.l1], at = (a, lat) => { const x = t.x + t.dx * a + t.dz * lat, z = t.z + t.dz * a - t.dx * lat, g = world.height(x, z); return { x, z, g, y: Math.max(g, t.ground + D.h - Math.max(0, a - D.flat) * D.fall) }; };
+        const quad = (p, q, r, u, col) => { for (const v of [p, q, r, p, r, u]) { deckPos.push(v[0], v[1], v[2]); deckCol.push(col[0], col[1], col[2]); } };
+        for (let a = D.a0; a < D.a1; a++) {
+          const A = LAT.map(l => at(a, l)), B = LAT.map(l => at(a + 1, l));
+          for (let j = 0; j < 2; j++) if (A[j].y > A[j].g + 0.02 || A[j + 1].y > A[j + 1].g + 0.02 || B[j].y > B[j].g + 0.02 || B[j + 1].y > B[j + 1].g + 0.02)
+            quad([A[j].x, A[j].y, A[j].z], [B[j].x, B[j].y, B[j].z], [B[j + 1].x, B[j + 1].y, B[j + 1].z], [A[j + 1].x, A[j + 1].y, A[j + 1].z], a < D.flat ? [0.9, 0.92, 0.95] : [0.94, 0.955, 0.98]);
+          for (const j of [0, 2]) if (A[j].y > A[j].g + 0.02 || B[j].y > B[j].g + 0.02)
+            quad([A[j].x, A[j].y, A[j].z], [B[j].x, B[j].y, B[j].z], [B[j].x, B[j].g - 0.5, B[j].z], [A[j].x, A[j].g - 0.5, A[j].z], a % 2 ? [0.33, 0.2, 0.11] : [0.27, 0.16, 0.085]);
+        }
+        const E = LAT.map(l => at(D.a0, l));
+        for (let j = 0; j < 2; j++) quad([E[j].x, E[j].y, E[j].z], [E[j + 1].x, E[j + 1].y, E[j + 1].z], [E[j + 1].x, E[j + 1].g - 0.5, E[j + 1].z], [E[j].x, E[j].g - 0.5, E[j].z], [0.3, 0.18, 0.1]);
+      };
       wd.liftAnim = [];
       for (const l of world.lifts) {
         if (l.type === "magic_carpet") continue;
@@ -996,6 +1059,7 @@
           const yaw = Math.atan2(t.dx, t.dz), x = t.x + t.dz * 6.9 + t.dx * oz, z = t.z - t.dx * 6.9 + t.dz * oz;
           booths.push({ x, y: Math.min(world.height(x, z), world.height(x - t.dz * 1.2, z + t.dx * 1.2)) - 0.05, z, yaw });
           if (base && l.ridable) loads.push({ x: t.x, y: t.ground, z: t.z, yaw });
+          if (!base && l.ridable) { unloads.push({ x: t.x, y: t.ground, z: t.z, yaw }); deckAt(t); }
         }
         for (const u0 of [line.len, 2 * line.len + Math.PI * R]) for (let k = 0; k < 8; k++) { C.chairPose(line, u0 + k * Math.PI * R / 8 + 1e-3, pose); cablePts.push(pose.x, pose.y, pose.z); C.chairPose(line, u0 + (k + 1) * Math.PI * R / 8 - 1e-3, pose); cablePts.push(pose.x, pose.y, pose.z); }
         const a = pts[0], b = pts[pts.length - 1];
@@ -1003,7 +1067,12 @@
       }
       const chairs = { length: nChairs };
       const inst = (geo, mat, list) => { const m = new T.InstancedMesh(geo, mat, Math.max(1, list.length)); m.count = list.length; list.forEach((t, i) => { tmpQ.setFromAxisAngle(T.Object3D.DefaultUp, t.yaw); tmpS.set(1, t.sy || 1, 1); tmpM.compose(tmpP.set(t.x, t.y, t.z), tmpQ, tmpS); m.setMatrixAt(i, tmpM); }); m.frustumCulled = false; keep(m); return add(m); };
-      inst(towerGeo, steel, towers); inst(stationGeo, steel, stations); inst(boothGeo, stationM, booths); inst(loadGeo, stationM, loads); inst(loadSignGeo, loadSignM, loads);
+      inst(towerGeo, steel, towers); inst(stationGeo, steel, stations); inst(boothGeo, stationM, booths); inst(loadGeo, stationM, loads); inst(loadSignGeo, loadSignM, loads); inst(unloadGeo, stationM, unloads); inst(unloadSignGeo, unloadSignM, unloads); inst(stopPlateGeo, unloadSignM, unloads);
+      if (deckPos.length) {
+        const dg = keep(new T.BufferGeometry()); dg.setAttribute("position", new T.Float32BufferAttribute(deckPos, 3)); dg.setAttribute("color", new T.Float32BufferAttribute(deckCol, 3)); dg.computeVertexNormals();
+        const dm = new T.Mesh(dg, keep(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, side: T.DoubleSide, flatShading: true }))); dm.frustumCulled = false; add(dm);
+      }
+      wd.unloads = unloads.length; wd.deckTris = deckPos.length / 9;
       wd.chairs = new T.InstancedMesh(chairGeo, dark, Math.max(1, chairs.length)); wd.chairs.count = chairs.length; wd.chairs.frustumCulled = false; wd.chairs.instanceMatrix.setUsage(T.DynamicDrawUsage); add(wd.chairs);
       const cg = keep(new T.BufferGeometry()); cg.setAttribute("position", new T.BufferAttribute(new Float32Array(cablePts), 3));
       add(new T.LineSegments(cg, keep(new T.LineBasicMaterial({ color: 0x1c1e22 })))).frustumCulled = false;
@@ -1757,8 +1826,36 @@
       gear.visible = true; gear.scale.setScalar(1); gear.quaternion.copy(meQ); gear.position.set(0, -ME_MID + 0.02, r.kit === "ski" ? -0.1 : -0.25).applyQuaternion(meQ).add(me.position);
       boardMesh.rotation.z = skiL.rotation.z = skiR.rotation.z = 0; boardMesh.position.y = skiL.position.y = skiR.position.y = 0; skiL.position.z = skiR.position.z = 0;
     }
+    // The view from above: the camera rides high behind the rider, looking down the way they are going,
+    // and turns slowly, so linked turns swing across the picture and the tracks trail back up the hill.
+    // The whole figure is shown, leaning with the turn, low in a tuck, turning over in a fall.
+    const av = { dx: 0, dz: -1, p: new T.Vector3(), l: new T.Vector3(), init: false, on: false }, AZ = new T.Vector3(0, 0, 1);
+    function aerialCamera(r, dt) {
+      const w = g.world, hs = Math.hypot(r.vx, r.vz), dx = hs > 1.5 ? r.vx / hs : Math.sin(r.yaw), dz = hs > 1.5 ? r.vz / hs : -Math.cos(r.yaw);
+      dt = dt > 0 ? Math.min(dt, 0.1) : 0;
+      if (!av.init || av.dx !== av.dx || av.p.x !== av.p.x) { av.dx = dx; av.dz = dz; av.init = false; }
+      const e = 1 - Math.exp(-dt * 1.5); av.dx += (dx - av.dx) * e; av.dz += (dz - av.dz) * e;
+      const al = Math.hypot(av.dx, av.dz) || 1, ax = av.dx / al, az = av.dz / al, cx = r.x - ax * 10, cz = r.z - az * 10;
+      tmpP.set(cx, Math.max(r.y + 15, w.height(cx, cz) + 10), cz); tmpV.set(r.x + ax * 5, r.y + 0.6, r.z + az * 5);
+      if (!av.init || av.p.distanceToSquared(tmpP) > 2500) { av.p.copy(tmpP); av.l.copy(tmpV); av.init = true; }
+      av.p.lerp(tmpP, 1 - Math.exp(-dt * 4)); av.l.lerp(tmpV, 1 - Math.exp(-dt * 9));
+      camera.position.copy(av.p); camera.up.set(0, 1, 0); camera.lookAt(av.l);
+      if (camera.fov !== 54) { camera.fov = 54; camera.updateProjectionMatrix(); }
+      finalM.uniforms.uBlur.value = 0; finalM.uniforms.uFlash.value = 0;
+      me.visible = true; hands.visible = false; showLegs(false); meKit.ski.visible = r.kit === "ski"; meKit.board.visible = r.kit !== "ski";
+      const tk = r.air ? r.trick : null, flip = r.crash ? 2 * Math.PI * C.smooth(0, 0.95, r.crash.t) : tk ? tk.flip : 0, lean = r.air || r.crash ? 0 : r.lean;
+      meQ.setFromAxisAngle(T.Object3D.DefaultUp, r.air ? -Math.atan2(dx, -dz) : -r.yaw);
+      if (flip) meQ.multiply(meQ2.setFromAxisAngle(AX, flip)); if (tk) meQ.multiply(meQ2.setFromAxisAngle(T.Object3D.DefaultUp, -tk.spin));
+      if (lean) meQ.multiply(meQ2.setFromAxisAngle(AZ, -lean * 0.5));
+      meIn.scale.y = 1 - 0.16 * (r.tuck || 0);
+      // on the snow it turns about its feet; in the air and in a fall, about its middle
+      if (r.air || r.crash) me.position.set(r.x, r.y + ME_MID + 0.05, r.z); else me.position.set(0, ME_MID, 0).applyQuaternion(meQ).add(tmpP.set(r.x, r.y + 0.05, r.z));
+      gear.visible = true; gear.scale.setScalar(1); gear.quaternion.copy(meQ); gear.position.set(0, -ME_MID + 0.02, r.kit === "ski" ? -0.1 : -0.25).applyQuaternion(meQ).add(me.position);
+      boardMesh.rotation.z = skiL.rotation.z = skiR.rotation.z = 0; boardMesh.position.y = skiL.position.y = skiR.position.y = 0; skiL.position.z = skiR.position.z = 0;
+      boardMesh.updateMatrix(); skiL.updateMatrix(); skiR.updateMatrix();
+    }
     function updateCamera(r, dt, time) {
-      me.visible = false; showLegs(true);
+      me.visible = false; showLegs(true); meIn.scale.y = 1; av.on = false; g.rider = r;
       if (g.visit || r.lift) cam.chase = 0;
       if (g.visit) return cabinCamera(r, dt, time);
       if (visitScale != null) { if (scale !== visitScale) { scale = g.scale = visitScale; targets(); } visitScale = null; finalM.uniforms.uSharp.value = 0; slowT = fastT = 0; }
@@ -1837,7 +1934,7 @@
           h.rotation.set(0.5 - 0.3 * toe, -1.15, -0.5 - 0.3 * toe);
         }
       }
-      chaseCamera(r, dt);
+      if (g.view === "aerial" && !g.menu) { av.on = true; cam.chase = 0; aerialCamera(r, dt); } else { av.init = false; chaseCamera(r, dt); }
     }
 
     const sunS = new T.Vector3();
@@ -1867,7 +1964,7 @@
         vis *= C.smooth(1.25, 0.9, Math.max(Math.abs(sunS.x), Math.abs(sunS.y))) * (g.condition === "storm" ? 0.25 : 1);
       }
       const su = finalM.uniforms.uSunS.value; su.x = sunS.x * 0.5 + 0.5; su.y = sunS.y * 0.5 + 0.5; su.z += (vis - su.z) * Math.min(1, dt * 8);
-      finalM.uniforms.uGoggle.value = g.goggles && !g.menu ? 1 : 0;
+      finalM.uniforms.uGoggle.value = g.goggles && !g.menu && !av.on ? 1 : 0;
       const ps = rt.height / (2 * Math.tan(camera.fov * DEG / 2)); sprayM.uniforms.uScale.value = ps; flakeM.uniforms.uScale.value = ps;
 
       renderer.setRenderTarget(rt); renderer.render(scene, camera);

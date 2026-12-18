@@ -91,7 +91,7 @@
     #mini { position: absolute; right: 26px; bottom: 26px; width: 196px; height: 196px; border-radius: 50%; overflow: hidden; border: 2px solid rgba(255, 255, 255, 0.5); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45); }
     #mini canvas { width: 100%; height: 100%; display: block; }
     .hbtn { position: absolute; top: 20px; width: 54px; height: 54px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 22px; pointer-events: auto; cursor: pointer; color: var(--text); }
-    #b-home { left: 20px; } #b-pause { right: 20px; } #b-mute { right: 84px; }
+    #b-home { left: 20px; } #b-pause { right: 20px; } #b-mute { right: 84px; } #b-view { right: 148px; }
     .tag { position: absolute; left: 0; top: 0; padding: 6px 12px 7px 9px; border-radius: 11px; background: rgba(8, 13, 22, 0.78); border: 1px solid rgba(255, 255, 255, 0.22); font-size: 17px; font-weight: 700; white-space: nowrap; display: flex; align-items: center; gap: 8px; will-change: transform, opacity; opacity: 0; }
     .tag small { font-size: 12px; color: var(--dim); font-weight: 650; margin-left: 2px; }
     .tag::after { content: ""; position: absolute; left: 50%; top: 100%; width: 2px; height: 22px; background: linear-gradient(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0)); }
@@ -184,6 +184,7 @@
   <div id="hud">
     <div class="hbtn glass" id="b-home" data-tap="quit">⌂</div>
     <div class="hbtn glass" id="b-mute" data-tap="mute">🔊</div>
+    <div class="hbtn glass" id="b-view" data-tap="view" title="View">🎥</div>
     <div class="hbtn glass" id="b-pause" data-tap="pause">❚❚</div>
     <div id="trail" class="glass"><span id="trail-sym"></span><span><small id="trail-diff"></small><span id="trail-name"></span></span></div>
     <div id="score" class="glass"><small>SCORE<em id="sc-who"></em></small><b id="sc-total">0</b><i id="sc-mult"></i></div>
@@ -231,6 +232,7 @@
       <div><div class="label">Ride</div><div class="seg" id="seg-kit"><button data-kit="board">Snowboard</button><button data-kit="ski">Skis</button></div>
         <div class="gear"><canvas id="gear-big"></canvas><div class="gname"><b id="gear-name"></b><span id="gear-note"></span></div><div class="chips" id="chips"></div></div></div>
       <div><div class="label">Conditions</div><div class="seg" id="seg-cond"><button data-cond="bluebird">Bluebird</button><button data-cond="golden">Golden hour</button><button data-cond="storm">Powder day</button></div></div>
+      <div><div class="label">View</div><div class="seg" id="seg-view"><button data-view="eye">Rider's eyes</button><button data-view="aerial">From above</button></div></div>
       <div class="row" style="margin-top:auto"><button class="btn" data-tap="lifts">‹ Mountain</button><button class="btn" data-tap="rideup">▲ Ride up</button><button class="btn go" data-tap="drop">Drop in</button></div>
       <div class="credit">Real trails and lifts © OpenStreetMap contributors. Elevation from Mapzen terrain tiles. Trail widths and tree cover are estimated.</div>
     </div>
@@ -297,6 +299,7 @@ let state = "lifts";                      // lifts (the mountain and lift: the f
 let resortId = RESORTS.some(r => r.id === (Q.get("resort") || storage.get("resort"))) ? (Q.get("resort") || storage.get("resort")) : "pico";
 let kit = (Q.get("kit") || storage.get("kit")) === "ski" ? "ski" : "board";
 const design = { board: SkiGear.byId(Q.get("design") || storage.get("design.board")).id, ski: SkiGear.byId(Q.get("design") || storage.get("design.ski")).id };   // the chosen top sheet, one for each kit
+let view = (Q.get("view") || storage.get("view")) === "aerial" ? "aerial" : "eye";      // rider's eyes, or from above
 let cond = SkiGfx.CONDITIONS[Q.get("cond") || storage.get("cond")] ? (Q.get("cond") || storage.get("cond")) : "bluebird";
 let liftSel = -1, lastLift = -1, autoRide = Q.get("auto") === "1", ap = {}, attractT = 0, stuckT = 0, crowd = null;
 const ICE = { bluebird: 1, golden: 1.15, storm: 0.25 }, CROWD = Q.get("crowd") == null ? 36 : Math.max(0, parseInt(Q.get("crowd"), 10) || 0);
@@ -704,11 +707,13 @@ function drawGear() {
   const r = big.getBoundingClientRect(); if (r.width > 10) { big.width = Math.round(r.width * dpr); big.height = Math.round(r.height * dpr); SkiGear.thumb(big, d.id, kit); }
   if (gfx) gfx.setDesign(kit, d.id);
 }
+function setView(v) { view = v === "aerial" ? "aerial" : "eye"; storage.set("view", view); gfx.setView(view); segs(); }
 function segs() {
   if (!$("#seg-who").children.length) $("#seg-who").innerHTML = RIDERS.map(n => `<button data-who="${n}">${n}</button>`).join("");
   document.querySelectorAll("#seg-who button").forEach(b => b.classList.toggle("sel", b.dataset.who === who));
   document.querySelectorAll("#seg-kit button").forEach(b => b.classList.toggle("sel", b.dataset.kit === kit));
   document.querySelectorAll("#seg-cond button").forEach(b => b.classList.toggle("sel", b.dataset.cond === cond));
+  document.querySelectorAll("#seg-view button").forEach(b => b.classList.toggle("sel", b.dataset.view === view));
   drawGear();
 }
 
@@ -808,6 +813,7 @@ const TAPS = {
   drop() { if (liftSel < 0) return; audio.start(); fadeThen(() => dropIn(liftSel, true)); },
   rideup() { if (liftSel < 0) return; audio.start(); fadeThen(() => rideUp(liftSel)); },
   skip() { if (rider && rider.lift) fadeThen(() => { if (rider.lift) endLift(); }); },
+  view() { setView(view === "aerial" ? "eye" : "aerial"); },
   art() { artOn = !artOn; drawArt(); if (!artOn) requestAnimationFrame(() => { maps.lifts.fit(); maps.lifts.invalidate(); }); },
   artp() { artP = !artP; drawArt(); if (!artP) requestAnimationFrame(() => { maps.pause.fit(); maps.pause.center(rider.x, rider.z, maps.pause.kFit * 1.8); }); },
   ff() { if (rider && rider.lift) setFast(!liftFast); },
@@ -830,7 +836,7 @@ let tapAt = null;
 document.addEventListener("pointerdown", (e) => { tapAt = { x: e.clientX, y: e.clientY }; }, true);
 document.addEventListener("pointerup", (e) => {
   if (tapAt && e.isTrusted && Math.hypot(e.clientX - tapAt.x, e.clientY - tapAt.y) > 12) return;
-  const t = e.target.closest("[data-tap],[data-resort],[data-kit],[data-cond],[data-lift],[data-zoom],[data-area],[data-design],[data-who]"); if (!t) return;
+  const t = e.target.closest("[data-tap],[data-resort],[data-kit],[data-cond],[data-view],[data-lift],[data-zoom],[data-area],[data-design],[data-who]"); if (!t) return;
   e.preventDefault();
   if (t.dataset.area) { showArea(t.closest("[data-map]").dataset.map, +t.dataset.area); return; }
   if (t.dataset.zoom) { const mv = maps[t.closest("[data-map]").dataset.map]; if (t.dataset.zoom === "fit") mv.fit(); else mv.zoomAt(t.dataset.zoom === "in" ? 1.5 : 1 / 1.5); }
@@ -839,6 +845,7 @@ document.addEventListener("pointerup", (e) => {
   else if (t.dataset.who) setWho(t.dataset.who);
   else if (t.dataset.design) { design[kit] = t.dataset.design; storage.set("design." + kit, design[kit]); drawGear(); }
   else if (t.dataset.kit) { kit = t.dataset.kit; storage.set("kit", kit); segs(); gfx.setKit(kit); rider.kit = kit; }
+  else if (t.dataset.view) setView(t.dataset.view);
   else if (t.dataset.cond) { cond = t.dataset.cond; storage.set("cond", cond); segs(); gfx.setCondition(cond); rider.iceScale = ICE[cond]; }
   else if (t.dataset.lift) pickLift(+t.dataset.lift, !!t.closest("#art"));
 });
@@ -1072,6 +1079,7 @@ addEventListener("resize", () => { gfx.resize(innerWidth, innerHeight); if (area
 // ------------------------------------------------------------------ boot, and hooks for the headless check
 (async function boot() {
   try { gfx = SkiGfx.create($("#gl")); } catch (e) { $("#load-text").textContent = e.message; return; }
+  gfx.setView(view);
   gfx.setDesign("board", design.board); gfx.setDesign("ski", design.ski);
   if (Q.get("scale")) { gfx.autoScale = false; }
   gfx.resize(innerWidth, innerHeight);
