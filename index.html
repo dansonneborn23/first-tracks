@@ -224,15 +224,14 @@
     </div>
   </div>
 
-  <div class="screen shade show" id="s-menu">
+  <div class="screen shade" id="s-menu">
     <div class="col">
-      
-      <div><div class="eyebrow">First Tracks</div><h1>Who's riding?</h1></div>
+      <div><div class="eyebrow" id="menu-where">First Tracks</div><h1>Who's riding?</h1></div>
       <div><div class="seg" id="seg-who"></div></div>
       <div><div class="label">Ride</div><div class="seg" id="seg-kit"><button data-kit="board">Snowboard</button><button data-kit="ski">Skis</button></div>
         <div class="gear"><canvas id="gear-big"></canvas><div class="gname"><b id="gear-name"></b><span id="gear-note"></span></div><div class="chips" id="chips"></div></div></div>
       <div><div class="label">Conditions</div><div class="seg" id="seg-cond"><button data-cond="bluebird">Bluebird</button><button data-cond="golden">Golden hour</button><button data-cond="storm">Powder day</button></div></div>
-      <button class="cta" id="b-lifts" data-tap="lifts">Pick a mountain ›</button>
+      <div class="row" style="margin-top:auto"><button class="btn" data-tap="lifts">‹ Mountain</button><button class="btn" data-tap="rideup">▲ Ride up</button><button class="btn go" data-tap="drop">Drop in</button></div>
       <div class="credit">Real trails and lifts © OpenStreetMap contributors. Elevation from Mapzen terrain tiles. Trail widths and tree cover are estimated.</div>
     </div>
   </div>
@@ -240,13 +239,14 @@
   <div class="screen" id="s-lifts">
     <div class="mapwrap" data-map="lifts"><canvas id="map-lifts"></canvas><div id="art"><img alt=""><svg viewBox="0 0 1000 776" preserveAspectRatio="xMidYMid meet"></svg></div><button id="b-art" data-tap="art"></button><div class="areas"></div><div class="zoom"><button data-zoom="in">+</button><button data-zoom="out">−</button><button data-zoom="fit">⤢</button></div><div class="maphint" style="top:auto;bottom:62px">Tap a lift on the map or in the list</div></div>
     <div class="side">
-      <div><div class="eyebrow" id="lifts-eyebrow"></div><h2>Pick your mountain</h2></div>
+      
+      <div><div class="eyebrow" id="lifts-eyebrow">First Tracks</div><h2>Pick your mountain</h2></div>
       <div class="resorts" id="resorts"></div>
       <div class="sub" id="resort-info"></div>
       <div class="legend" id="legend"></div>
       <div class="label" style="margin:0">Which lift?</div>
       <div class="lifts" id="lifts"></div>
-      <div class="row"><button class="btn" data-tap="menu">‹ Back</button><button class="btn" data-tap="rideup">▲ Ride up</button><button class="btn go" data-tap="drop">Drop in</button></div>
+      <div class="row"><button class="btn go" data-tap="rider" id="b-rider">Next: rider and board ›</button></div>
     </div>
   </div>
 
@@ -259,7 +259,7 @@
       <div id="pause-best" style="flex:1"></div>
       <div class="row"><button class="btn go" data-tap="resume">Resume</button></div>
       <div class="row" id="pause-cabin-row"><button class="btn" data-tap="gocabin" id="pause-cabin">Go to the Waffle Hut</button></div>
-      <div class="row"><button class="btn" data-tap="lifts">Pick a lift</button><button class="btn" data-tap="menu">Quit run</button></div>
+      <div class="row"><button class="btn" data-tap="lifts">Pick a lift</button><button class="btn" data-tap="quit">Quit run</button></div>
     </div>
   </div>
 
@@ -293,7 +293,7 @@ function symHTML(d, px) {
 
 // ------------------------------------------------------------------ state
 let gfx = null, world = null, rider = null, miniData = null, audio = null;
-let state = "menu";                       // menu | lifts | ride | paused
+let state = "lifts";                      // lifts (the mountain and lift: the first screen) | menu (the rider and board) | ride | paused
 let resortId = RESORTS.some(r => r.id === (Q.get("resort") || storage.get("resort"))) ? (Q.get("resort") || storage.get("resort")) : "pico";
 let kit = (Q.get("kit") || storage.get("kit")) === "ski" ? "ski" : "board";
 const design = { board: SkiGear.byId(Q.get("design") || storage.get("design.board")).id, ski: SkiGear.byId(Q.get("design") || storage.get("design.ski")).id };   // the chosen top sheet, one for each kit
@@ -538,7 +538,7 @@ function saveScore() {
 function setWho(name) {
   if (!RIDERS.includes(name)) return;
   who = name; storage.set("who", who); loadRidden(); saveScore(); segs(); drawBoard(); fillResorts();
-  $("#sc-who").textContent = who; $("#lifts-eyebrow").textContent = who + " is riding"; for (const k in maps) maps[k].invalidate();
+  $("#sc-who").textContent = who; for (const k in maps) maps[k].invalidate();
 }
 function drawBoard() {                     // the family's best runs on this mountain, best first
   if (!world) return;
@@ -619,24 +619,53 @@ function drawMini() {
 }
 
 // ------------------------------------------------------------------ loading a resort
+// A mountain's world (its data, rasters and map sheets) is built once and kept, the last three of them,
+// so going back to one is instant; while the mountain screen sits idle the next ones are made ready.
+const worlds = new Map(), KEEP = 3;
+function getWorld(id) {
+  let p = worlds.get(id);
+  if (!p) {
+    p = fetch("ski/data/" + id + ".json").then(r => r.json()).then(data => { const w = C.createWorld(data), W = { world: w, mini: buildMini(w), areas: buildAreas(w), labels: buildLabels(w), ready: true }; p.W = W; return W; });
+    p.catch(() => worlds.delete(id));
+  } else worlds.delete(id);
+  worlds.set(id, p);                                   // newest last
+  for (const k of worlds.keys()) { if (worlds.size <= KEEP) break; if (k !== id && k !== resortId) worlds.delete(k); }
+  return p;
+}
+let idleAt = performance.now();
+document.addEventListener("pointerdown", () => { idleAt = performance.now(); }, true);
+setInterval(() => {                                    // make the neighbours ready while nobody is touching the screen
+  if (loading || stale || state !== "lifts" || performance.now() - idleAt < 2500 || worlds.size >= KEEP) return;
+  const i = RESORTS.findIndex(r => r.id === resortId), next = [1, 2, 3, 4].map(k => RESORTS[(i + k) % RESORTS.length]).find(r => !worlds.has(r.id));
+  if (next) getWorld(next.id).catch(() => {});
+}, 1500);
+// Picking a mountain: its tile lights at once, its map and lifts show as soon as the world is made, and
+// the mountain itself (the picture behind the menus, and the run) is built a moment after, or the
+// instant it is needed. Until then the picture holds its last frame.
+let stale = false, staleT = 0;
 async function loadResort(id) {
-  loading = true; $("#load-text").textContent = "Loading " + RESORTS.find(r => r.id === id).name + "…"; $("#load").classList.add("show");
-  await new Promise(r => setTimeout(r, 60));
-  const data = await (await fetch("ski/data/" + id + ".json")).json();
-  world = C.createWorld(data); resortId = id; storage.set("resort", id);
-  await new Promise(r => setTimeout(r, 0));
-  miniData = buildMini(world); areas = buildAreas(world); labels = buildLabels(world); loadRidden(); score = null;
-  gfx.setWorld(world, { kit, condition: cond });
-  crowd = C.createCrowd(world, CROWD, 1 + Math.floor(Math.random() * 1e6)); gfx.crowd = crowd;
+  loading = true; clearTimeout(staleT);
+  document.querySelectorAll(".resort").forEach(el => el.classList.toggle("sel", el.dataset.resort === id));
+  const had = worlds.get(id);
+  if (!had || !had.W) { $("#load-text").textContent = "Loading " + RESORTS.find(r => r.id === id).name + "…"; $("#load").classList.add("show"); await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0))); }
+  const W = await getWorld(id);
+  world = W.world; miniData = W.mini; areas = W.areas; labels = W.labels; resortId = id; storage.set("resort", id); loadRidden(); score = null; stale = true;
   const top = world.lifts.filter(l => l.ridable).sort((a, b) => b.top.y - a.top.y)[0];
   liftSel = top ? top.idx : -1; lastLift = -1;
-  fillLifts(); fillResorts(); attract();
+  fillLifts(); fillResorts();
   document.querySelectorAll(".areas").forEach(el => { el.innerHTML = areas.length > 1 ? areas.map((a, i) => `<button data-area="${i}">${a.name}</button>`).join("") : ""; });
   for (const k in maps) { maps[k].k = 0; maps[k].opt = {}; maps[k].area = 0; showArea(k); }
   maps.lifts.opt.lift = liftSel; if (top && !top.crosses) maps.lifts.area = top.map; showArea("lifts");
   if (state === "lifts") requestAnimationFrame(() => { maps.lifts.fit(); maps.lifts.invalidate(); });
   drawBoard(); drawArt(); $("#base-cabin").textContent = world.shop.name;
   loading = false; $("#load").classList.remove("show");
+  staleT = setTimeout(build3D, 450);
+}
+function build3D() {
+  clearTimeout(staleT); if (!stale) return;
+  gfx.setWorld(world, { kit, condition: cond });
+  crowd = C.createCrowd(world, CROWD, 1 + Math.floor(Math.random() * 1e6)); gfx.crowd = crowd;
+  stale = false; attract(); last = performance.now();
 }
 function ridable() { return world.lifts.filter(l => l.ridable).sort((a, b) => b.top.y - a.top.y); }
 function attract() {                      // the menus' backdrop: an autopilot run from a random lift
@@ -651,7 +680,7 @@ function fillResorts() {                   // the mountains to pick from, and th
   $("#resort-info").innerHTML = `<b>${fmt(s.vertical * FT)} ft</b> vertical · <b>${s.trails}</b> trails · <b>${s.lifts}</b> lifts · summit <b>${fmt(s.summit * FT)} ft</b><br><span class="mix">${s.byDiff.map((n, d) => n ? `<span>${symHTML(d, 14)} ${n}</span>` : "").join("")}</span><br>${who}: <b>${riddenText()}</b>${best ? ` · best run <b>${fmt(best)}</b>` : ""}`;
 }
 function fillLifts() {
-  $("#pause-eyebrow").textContent = world.name; $("#lifts-eyebrow").textContent = who + " is riding";
+  $("#pause-eyebrow").textContent = world.name;
   const best = parseFloat(storage.get("top." + resortId));
   $("#legend").innerHTML = $("#legend2").innerHTML = ["Easiest", "More difficult", "Most difficult", "Experts only"].map((t, d) => `<span>${symHTML(d, 15)} ${t}</span>`).join("") + `<span><i style="display:inline-block;width:20px;height:5px;border-radius:3px;background:#2f6fe0;box-shadow:0 0 0 2.5px #fbbf24;vertical-align:middle;margin-right:5px"></i>Ridden</span>` + (isFinite(best) ? `<span>Your top speed here: <b style="color:#fff">${Math.round(best * MPH)} mph</b></span>` : "");
   const row = (l) => `<div class="lift${l.idx === liftSel ? " sel" : ""}" data-lift="${l.idx}"><div class="nm">${l.name}</div><div class="dt">Top ${fmt((l.top.y + world.hMin) * FT)} ft · ${fmt(l.vertical * FT)} ft vertical</div></div>`;
@@ -681,7 +710,7 @@ function show(s) {
   $("#hud").classList.toggle("show", s === "ride"); $("#hud").classList.toggle("lift", s === "ride" && !!(rider && rider.lift));
   if (s !== "ride" && audio) audio.quiet();
   if (s === "menu" || s === "lifts") endVisit();
-  if (s === "menu") requestAnimationFrame(drawGear);
+  if (s === "menu") { requestAnimationFrame(drawGear); const l = world.lifts[liftSel]; $("#menu-where").textContent = world.name + (l ? " · " + l.name : ""); }
   if (s === "lifts") fillResorts();
   if (s === "lifts") { maps.lifts.opt.lift = liftSel; requestAnimationFrame(() => { if (!maps.lifts.k) maps.lifts.fit(); maps.lifts.invalidate(); }); }
   if (s === "paused") {
@@ -698,7 +727,7 @@ function show(s) {
   }
 }
 function saveRecords() {
-  if (!rider || state === "menu" || autoRide) return;
+  if (!rider || state === "menu" || state === "lifts" || autoRide) return;
   const s = rider.stats;
   if (s.top > (parseFloat(storage.get("top." + resortId)) || 0)) storage.set("top." + resortId, s.top.toFixed(2));
   if (s.vert > (parseFloat(storage.get("vert." + resortId)) || 0)) storage.set("vert." + resortId, s.vert.toFixed(0));
@@ -707,6 +736,7 @@ function saveRecords() {
 // Start a run from a lift's top. With `arrive` the rider comes in on the chair for the last few
 // seconds and slides off; otherwise they are simply standing there.
 function dropIn(liftIdx, arrive) {
+  build3D();
   const l = world.lifts[liftIdx]; lastLift = liftIdx;
   endDrive(); rider = C.createRider(world, kit, C.dropIn(world, l)); rider.iceScale = ICE[cond]; ap = {}; newScore();
   endVisit(); inp.lean = inp.brake = inp.tuck = 0; baseShown = false; $("#base").classList.remove("show"); gfx.setWaffle(null); waffleT = 0; served = 0; drawPocket();
@@ -728,7 +758,7 @@ function boardLift(liftIdx) {
 function rideUp(liftIdx) {
   const l = world.lifts[liftIdx]; dropIn(liftIdx);
   if (C.SURFACE.has(l.type) || Q.get("lifts") === "0") return;
-  const P = world.liftLine(l).pts[0], x = P.x - P.dx * 9, z = P.z - P.dz * 9;
+  const P = world.liftLine(l).pts[0], x = P.x + P.dz * C.CABLE_HALF - P.dx * 6.5, z = P.z - P.dx * C.CABLE_HALF - P.dz * 6.5;      // in the lane, behind the wait line
   rider.x = x; rider.z = z; rider.y = world.height(x, z); rider.yaw = Math.atan2(P.dx, -P.dz);
   boardLift(liftIdx);
 }
@@ -762,9 +792,10 @@ function fadeThen(fn) { $("#fade").classList.add("show"); setTimeout(() => { fn(
 
 const TAPS = {
   games() {},
-  quit() { saveRecords(); show("menu"); attract(); },
-  menu() { saveRecords(); show("menu"); if (state === "menu") attract(); },
+  quit() { saveRecords(); fillLifts(); show("lifts"); attract(); },       // back to the first screen
+  menu() { TAPS.quit(); },
   lifts() { if (loading) return; saveRecords(); fillLifts(); show("lifts"); },
+  rider() { if (loading || liftSel < 0) return; show("menu"); },             // the mountain and lift are chosen: who is riding, and on what
   drop() { if (liftSel < 0) return; audio.start(); fadeThen(() => dropIn(liftSel, true)); },
   rideup() { if (liftSel < 0) return; audio.start(); fadeThen(() => rideUp(liftSel)); },
   skip() { if (rider && rider.lift) fadeThen(() => { if (rider.lift) endLift(); }); },
@@ -1011,7 +1042,7 @@ function step(dt) {
 }
 function frame(now) {
   requestAnimationFrame(frame);
-  if (!world || loading || state === "paused" || document.hidden) { last = now; return; }
+  if (!world || loading || stale || state === "paused" || document.hidden) { last = now; return; }
   frameNo++;
   if (state !== "ride" && (frameNo & 1)) return;           // menus draw at half rate
   let dt = Math.min(0.05, (now - last) / 1000 || 0.016); last = now;
@@ -1037,12 +1068,12 @@ addEventListener("resize", () => { gfx.resize(innerWidth, innerHeight); if (area
   if (Q.get("scale")) gfx.setScale(parseFloat(Q.get("scale")));
   audio = SkiAudio.create(storage.get("muted") === "1"); $("#b-mute").textContent = audio.muted ? "🔇" : "🔊";
   segs(); fillResorts();
-  await loadResort(resortId);
+  await loadResort(resortId); build3D(); show("lifts");
   if (autoRide) { const l = world.lifts.find(l => l.ridable && l.name === Q.get("lift")); dropIn(l ? l.idx : liftSel); }
   if (Q.get("hud") === "0") $("#hud").style.display = "none";
   requestAnimationFrame(frame);
 })();
-Object.defineProperty(window, "__ski", { get: () => ({ state, resort: resortId, kit, cond, loading, rider, world, trail: rider && rider.trail >= 0 && world.trails[rider.trail] ? world.trails[rider.trail].name : null, gfx: gfx && gfx.info() }) });
+Object.defineProperty(window, "__ski", { get: () => ({ state, resort: resortId, kit, cond, loading: loading || stale, rider, world, trail: rider && rider.trail >= 0 && world.trails[rider.trail] ? world.trails[rider.trail].name : null, gfx: gfx && gfx.info() }) });
 window.__skiDebug = {
   drop(name) { const l = world.lifts.find(l => l.ridable && (!name || l.name === name)); dropIn(l.idx); },
   auto(on) { autoRide = !!on; },

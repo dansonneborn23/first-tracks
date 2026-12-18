@@ -7,6 +7,6 @@
   Breckenridge and Cochran's Ski Area respectively, shown so riders can find the lifts. Not covered by any
   licence here; they will be removed at a ski area's request.
 - Photographs (all CC0 / public domain, found through Openverse):
-  - server.png, server-shack.png: "Smiling Woman", Kristin Hardwick, StockSnap; cut out, apron drawn on
+  - server.png, server-shack.png: "Girl Portrait", Kristin Hardwick, StockSnap (stocksnap.io/photo/girl-portrait-J5WDVQRQ6Y); cut out, apron drawn on
   - logs.jpg, log-end.jpg: log wall, rawpixel
   - waffle-chocolate.jpg, waffle-maple.jpg: rawpixel

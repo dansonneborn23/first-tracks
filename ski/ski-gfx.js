@@ -531,8 +531,8 @@
     }
     const steelM = new T.MeshStandardMaterial({ color: 0xc9ced6, roughness: 0.28, metalness: 0.85 }), rubberM = new T.MeshStandardMaterial({ color: 0x121316, roughness: 0.8 });
     const strapM = new T.MeshStandardMaterial({ color: 0x24272d, roughness: 0.55, metalness: 0.15, side: T.DoubleSide }), pantM = new T.MeshStandardMaterial({ color: 0x2b3442, roughness: 0.9 });
-    function deck(kind, len, wid, kickN, kickT, thick) {
-      const ski = kind === "ski", NL = ski ? 96 : 84, NW = 4, hw = wid / 2, hl = len / 2, nk = ski ? 0.16 : 0.17, tk = ski ? 0.07 : 0.15, K = gearKit[kind];
+    function deck(kind, len, wid, kickN, kickT, thick, kit) {
+      const ski = kind === "ski", NL = ski ? 96 : 84, NW = 4, hw = wid / 2, hl = len / 2, nk = ski ? 0.16 : 0.17, tk = ski ? 0.07 : 0.15, K = kit || gearKit[kind];
       const ts = []; for (let i = 0; i <= NL; i++) { const s = i / NL; ts.push(C.lerp(s, 0.5 - 0.5 * Math.cos(Math.PI * s), 0.6)); }
       const yOf = (t) => kickN * Math.pow(C.clamp(1 - t / nk, 0, 1), 2.2) + kickT * Math.pow(C.clamp((t - (1 - tk)) / tk, 0, 1), 2.2);
       const mk = (pos, uv, idx, mat) => { const g = new T.BufferGeometry(); g.setAttribute("position", new T.BufferAttribute(new Float32Array(pos), 3)); if (uv) g.setAttribute("uv", new T.BufferAttribute(new Float32Array(uv), 2)); g.setIndex(idx); g.computeVertexNormals(); return new T.Mesh(g, mat); };
@@ -613,6 +613,35 @@
       part(f, new T.CylinderGeometry(0.06, 0.06, 0.035, 14), K.accent, 0, 0.3, 0.068, -0.24, 0, 0);                    // power strap
       return f;
     }
+    // Skis and a board for standing about (the rack by the cabin's window): the same outlines and top
+    // sheets as the rider's, in other designs, with plain bindings and no boots. Made once and shared.
+    const rackKits = new Map();
+    const rackKit = (kind, id) => {
+      const key = kind + id; if (rackKits.has(key)) return rackKits.get(key);
+      const d = SkiGear.byId(id), t = new T.CanvasTexture(SkiGear.sheet(d.id, kind)); t.encoding = T.sRGBEncoding; t.anisotropy = 8; t.flipY = false;
+      const col = (c) => new T.Color(c).convertSRGBToLinear();
+      const K = { top: new T.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0.1, roughness: 0.8 }), base: new T.MeshStandardMaterial({ color: col(d.base), roughness: 0.5 }), side: new T.MeshStandardMaterial({ color: col(d.side), roughness: 0.5 }), accent: new T.MeshStandardMaterial({ color: col(d.accent), roughness: 0.45, metalness: 0.15 }) };
+      rackKits.set(key, K); return K;
+    };
+    const rackSki = (id) => {
+      const K = rackKit("ski", id), g = deck("ski", 1.68, 0.142, 0.12, 0.03, 0.014, K);
+      part(g, new T.BoxGeometry(0.062, 0.012, 0.52), strapM, 0, 0.008, 0.12);                                          // plate
+      part(g, new T.BoxGeometry(0.074, 0.042, 0.085), K.accent, 0, 0.033, -0.1); part(g, new T.CylinderGeometry(0.036, 0.036, 0.042, 12), strapM, 0, 0.033, -0.145);   // toe piece
+      part(g, new T.BoxGeometry(0.078, 0.06, 0.115), K.accent, 0, 0.04, 0.335); part(g, new T.BoxGeometry(0.05, 0.018, 0.1), strapM, 0, 0.082, 0.39, -0.5, 0, 0);   // heel piece and lever
+      for (const e of [-1, 1]) part(g, new T.BoxGeometry(0.008, 0.012, 0.14), steelM, e * 0.066, 0.012, 0.25, -0.2, 0, 0);   // brake arms
+      return g;
+    };
+    const rackBoard = (id) => {
+      const K = rackKit("board", id), g = deck("board", 1.6, 0.4, 0.085, 0.07, 0.016, K);
+      for (const [z, ry] of [[-0.26, 0.26], [0.27, -0.16]]) {
+        const b = new T.Group(); b.position.z = z; b.rotation.y = ry; g.add(b);
+        part(b, new T.CylinderGeometry(0.115, 0.115, 0.014, 18), strapM, 0, 0.009, 0); part(b, new T.BoxGeometry(0.3, 0.02, 0.13), strapM, 0, 0.02, 0);     // disc and baseplate
+        part(b, new T.BoxGeometry(0.03, 0.2, 0.15), K.accent, -0.15, 0.12, 0, 0, 0, 0.2);                                // highback
+        part(b, new T.BoxGeometry(0.05, 0.09, 0.15), strapM, -0.03, 0.065, 0).scale.set(1, 1, 1.05); part(b, new T.BoxGeometry(0.04, 0.06, 0.15), strapM, 0.1, 0.05, 0);   // ankle and toe straps
+        part(b, new T.BoxGeometry(0.03, 0.02, 0.02), steelM, -0.03, 0.09, 0.085); part(b, new T.BoxGeometry(0.03, 0.02, 0.02), steelM, 0.1, 0.07, 0.085);    // buckles
+      }
+      return g;
+    };
     const boardMesh = new T.Group();
     boardMesh.add(deck("board", 1.6, 0.4, 0.085, 0.07, 0.016));
     { const front = boardBinding(gearKit.board); front.rotation.y = 0.26; boardMesh.add(front);
@@ -920,8 +949,42 @@
       const chairGeo = keep(merge([{ geo: new T.BoxGeometry(0.07, 2.5, 0.07).translate(0, -1.25, 0) }, { geo: new T.BoxGeometry(2.1, 0.09, 0.5).translate(0, -2.55, 0.05) }, { geo: new T.BoxGeometry(2.1, 0.62, 0.07).translate(0, -2.2, 0.3) }, { geo: new T.BoxGeometry(2.1, 0.05, 0.05).translate(0, -3.0, -0.25) }]));
       const stationGeo = keep(merge([{ geo: new T.BoxGeometry(10.2, 0.35, 7).translate(0, 5.6, -1.5) }, { geo: new T.BoxGeometry(10.6, 0.25, 7.4).translate(0, 5.9, -1.5) }, { geo: new T.CylinderGeometry(2.4, 2.4, 0.16, 24).translate(0, 3.42, 0) }, { geo: new T.CylinderGeometry(0.2, 0.2, 2.1, 8).translate(0, 4.5, 0) },
         { geo: new T.BoxGeometry(0.26, 5.5, 0.26).translate(-4.9, 2.75, -4.7) }, { geo: new T.BoxGeometry(0.26, 5.5, 0.26).translate(4.9, 2.75, -4.7) }, { geo: new T.BoxGeometry(0.26, 5.5, 0.26).translate(-4.9, 2.75, 1.7) }, { geo: new T.BoxGeometry(0.26, 5.5, 0.26).translate(4.9, 2.75, 1.7) }]));
-      const hutGeo = keep(merge([{ geo: new T.BoxGeometry(2.6, 2.6, 2.6).translate(-7.6, 1.3, -1.5) }, { geo: new T.BoxGeometry(3.1, 0.3, 3.1).translate(-7.6, 2.75, -1.5) }]));
-      const towers = [], stations = [], cablePts = []; let nChairs = 0;
+      // The operator's booth at each station (its windows face -x, the lift line), and the loading
+      // station's own furniture at the bottom one: a rubber mat to the red load board, a yellow wait line
+      // with gate posts, the stop/start pedestal, a snow shovel, and the LOAD HERE sign hung from the roof.
+      // Station axes: +z is up the line, +x the side the chairs climb on, y from the snow.
+      const stationM = keep(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.05 }));
+      const bx = (w, h, d, x, y, z, col, rz) => { const g = new T.BoxGeometry(w, h, d); if (rz) g.rotateZ(rz); return [g.translate(x, y, z), col]; };
+      const cyl = (r, h, x, y, z, col, rz) => { const g = new T.CylinderGeometry(r, r, h, 10); if (rz) g.rotateZ(rz); return [g.translate(x, y, z), col]; };
+      const WOODC = [0.3, 0.17, 0.09], TRIMC = [0.86, 0.85, 0.8], GLASSC = [0.07, 0.11, 0.16], SNOWC = [0.92, 0.94, 0.97], REDC = [0.72, 0.07, 0.06], YELC = [0.9, 0.66, 0.06], IRONC = [0.11, 0.115, 0.125], GREYC = [0.4, 0.42, 0.45];
+      const boothGeo = keep(mergeC((() => {
+        const P = [bx(2.6, 0.24, 3.0, 0, 0.12, 0, IRONC), bx(2.4, 2.1, 2.8, 0, 1.29, 0, WOODC)];
+        for (let i = 0; i < 7; i++) P.push(bx(0.02, 2.1, 0.03, -1.205, 1.29, -1.2 + i * 0.4, [0.2, 0.11, 0.06]));              // board seams under the glass
+        P.push(bx(0.05, 0.92, 2.3, -1.21, 1.6, 0, GLASSC), bx(0.09, 0.08, 2.46, -1.22, 2.09, 0, TRIMC), bx(0.13, 0.07, 2.5, -1.24, 1.12, 0, TRIMC));   // the long window on the line, its head and sill
+        for (const z of [-1.19, -0.4, 0.4, 1.19]) P.push(bx(0.09, 0.94, 0.07, -1.22, 1.6, z, TRIMC));
+        for (const e of [-1, 1]) { P.push(bx(1.5, 0.92, 0.05, -0.3, 1.6, e * 1.41, GLASSC), bx(1.66, 0.08, 0.09, -0.3, 2.09, e * 1.42, TRIMC), bx(1.7, 0.07, 0.13, -0.3, 1.12, e * 1.44, TRIMC)); for (const x of [-1.09, -0.3, 0.49]) P.push(bx(0.07, 0.94, 0.09, x, 1.6, e * 1.42, TRIMC)); }
+        P.push(bx(0.05, 1.92, 0.86, 1.21, 1.2, 0.45, [0.16, 0.09, 0.05]), bx(0.07, 2.0, 0.07, 1.22, 1.24, -0.02, TRIMC), bx(0.07, 2.0, 0.07, 1.22, 1.24, 0.92, TRIMC), bx(0.07, 0.07, 1.0, 1.22, 2.22, 0.45, TRIMC), cyl(0.03, 0.1, 1.26, 1.2, 0.14, GREYC, Math.PI / 2));   // the door round the back
+        P.push(bx(0.05, 0.3, 1.7, -1.23, 2.28, 0, REDC), bx(0.03, 0.05, 1.5, -1.26, 2.28, 0, TRIMC));                            // the lift's name board
+        P.push(bx(3.2, 0.14, 3.5, 0, 2.5, 0, IRONC, -0.1), bx(3.1, 0.2, 3.4, 0.02, 2.67, 0, SNOWC, -0.1));                       // lean-to roof under its snow
+        P.push(cyl(0.07, 0.8, 0.75, 2.95, -0.85, IRONC), cyl(0.1, 0.06, 0.75, 3.36, -0.85, IRONC), bx(0.16, 0.1, 0.3, -1.32, 2.42, 0, [1.0, 0.82, 0.4]));   // stovepipe; the lamp under the eave
+        return P;
+      })()));
+      const loadGeo = keep(mergeC((() => {
+        const X = C.CABLE_HALF, zL = C.LOAD_S, P = [bx(2.8, 0.05, 5.6, X, 0.025, zL - 2.4, [0.1, 0.105, 0.115])];
+        for (let i = 0; i < 12; i++) P.push(bx(2.8, 0.012, 0.05, X, 0.056, zL - 5.0 + i * 0.44, [0.05, 0.05, 0.055]));           // the mat's ribs
+        P.push(bx(2.8, 0.07, 0.34, X, 0.05, zL, REDC), bx(2.8, 0.065, 0.2, X, 0.045, zL - 4.6, YELC));                           // load board, wait line
+        for (const e of [-1, 1]) { P.push(cyl(0.055, 1.2, X + e * 1.47, 0.6, zL - 4.6, YELC), cyl(0.075, 0.1, X + e * 1.47, 1.22, zL - 4.6, REDC), bx(0.05, 0.07, 0.75, X + e * 1.47, 1.0, zL - 4.2, YELC), bx(0.05, 0.07, 0.75, X + e * 1.47, 0.72, zL - 4.2, YELC)); }   // gate posts, the gate swung open
+        P.push(cyl(0.06, 1.05, X + 2.1, 0.52, zL - 1.5, GREYC), bx(0.24, 0.36, 0.44, X + 2.08, 1.16, zL - 1.5, [0.78, 0.78, 0.74], 0.25), cyl(0.05, 0.05, X + 1.93, 1.26, zL - 1.62, REDC, Math.PI / 2 - 0.25), cyl(0.04, 0.05, X + 1.93, 1.26, zL - 1.4, [0.1, 0.55, 0.2], Math.PI / 2 - 0.25), bx(0.05, 0.1, 0.3, X + 1.96, 1.08, zL - 1.5, IRONC, 0.25));   // the stop / start pedestal
+        P.push(cyl(0.02, 1.35, 5.2, 0.66, 1.95, [0.62, 0.45, 0.24], 0.16), bx(0.27, 0.36, 0.03, 5.3, 0.2, 1.95, GREYC, 0.16));    // a shovel against the roof post
+        P.push(bx(2.0, 0.72, 0.06, X, 4.62, 2.1, IRONC), cyl(0.025, 0.7, X - 0.8, 5.3, 2.1, GREYC), cyl(0.025, 0.7, X + 0.8, 5.3, 2.1, GREYC));   // the sign hung from the roof's edge, over the chairs
+        return P;
+      })()));
+      const loadSignGeo = keep(new T.PlaneGeometry(1.9, 0.64).rotateY(Math.PI).translate(C.CABLE_HALF, 4.62, 2.065));
+      const loadSignM = keep(new T.MeshLambertMaterial({ map: keep(canvasTex(512, 172, (c) => {
+        c.fillStyle = "#b3161a"; c.fillRect(0, 0, 512, 172); c.strokeStyle = "#fff"; c.lineWidth = 8; c.strokeRect(10, 10, 492, 152); c.fillStyle = "#fff"; c.textAlign = "center";
+        c.font = "900 74px Arial, Helvetica, sans-serif"; c.fillText("LOAD HERE", 256, 90); c.font = "700 32px Arial, Helvetica, sans-serif"; c.fillText("▼  lower the bar  ▼", 256, 138);
+      })) }));
+      const towers = [], stations = [], cablePts = [], booths = [], loads = []; let nChairs = 0;
       wd.liftAnim = [];
       for (const l of world.lifts) {
         if (l.type === "magic_carpet") continue;
@@ -929,13 +992,18 @@
         for (const t of pts) (t.station ? stations : towers).push({ x: t.x, y: t.ground, z: t.z, yaw: Math.atan2(t.dx, t.dz), sy: t.station ? 1 : (t.y - t.ground) / 9.7 });
         for (const side of [-1, 1]) for (let k = 1; k < pts.length; k++) { const a = pts[k - 1], b = pts[k]; cablePts.push(a.x + a.dz * side * R, a.y, a.z - a.dx * side * R, b.x + b.dz * side * R, b.y, b.z - b.dx * side * R); }
         if (line.surface) continue;
+        for (const [t, oz, base] of [[pts[0], -1.6, true], [pts[pts.length - 1], 1.4, false]]) {       // a booth beside each station, and the loading gear at the bottom
+          const yaw = Math.atan2(t.dx, t.dz), x = t.x + t.dz * 6.9 + t.dx * oz, z = t.z - t.dx * 6.9 + t.dz * oz;
+          booths.push({ x, y: Math.min(world.height(x, z), world.height(x - t.dz * 1.2, z + t.dx * 1.2)) - 0.05, z, yaw });
+          if (base && l.ridable) loads.push({ x: t.x, y: t.ground, z: t.z, yaw });
+        }
         for (const u0 of [line.len, 2 * line.len + Math.PI * R]) for (let k = 0; k < 8; k++) { C.chairPose(line, u0 + k * Math.PI * R / 8 + 1e-3, pose); cablePts.push(pose.x, pose.y, pose.z); C.chairPose(line, u0 + (k + 1) * Math.PI * R / 8 - 1e-3, pose); cablePts.push(pose.x, pose.y, pose.z); }
         const a = pts[0], b = pts[pts.length - 1];
         wd.liftAnim.push({ line, lift: l.idx, first: nChairs, n2: line.n * 2, cx: (a.x + b.x) / 2, cz: (a.z + b.z) / 2, r: l.len / 2 }); nChairs += line.n * 2;
       }
       const chairs = { length: nChairs };
       const inst = (geo, mat, list) => { const m = new T.InstancedMesh(geo, mat, Math.max(1, list.length)); m.count = list.length; list.forEach((t, i) => { tmpQ.setFromAxisAngle(T.Object3D.DefaultUp, t.yaw); tmpS.set(1, t.sy || 1, 1); tmpM.compose(tmpP.set(t.x, t.y, t.z), tmpQ, tmpS); m.setMatrixAt(i, tmpM); }); m.frustumCulled = false; keep(m); return add(m); };
-      inst(towerGeo, steel, towers); inst(stationGeo, steel, stations); inst(hutGeo, wood, stations);
+      inst(towerGeo, steel, towers); inst(stationGeo, steel, stations); inst(boothGeo, stationM, booths); inst(loadGeo, stationM, loads); inst(loadSignGeo, loadSignM, loads);
       wd.chairs = new T.InstancedMesh(chairGeo, dark, Math.max(1, chairs.length)); wd.chairs.count = chairs.length; wd.chairs.frustumCulled = false; wd.chairs.instanceMatrix.setUsage(T.DynamicDrawUsage); add(wd.chairs);
       const cg = keep(new T.BufferGeometry()); cg.setAttribute("position", new T.BufferAttribute(new Float32Array(cablePts), 3));
       add(new T.LineSegments(cg, keep(new T.LineBasicMaterial({ color: 0x1c1e22 })))).frustumCulled = false;
@@ -1045,23 +1113,100 @@
             }
             // the chalkboard
             c.fillStyle = "#3c2412"; c.fillRect(360, 356, 380, 546); c.save(); c.translate(380, 376); menuBoard(c, 340, 506); c.restore();
-            // shelves of jugs, jars and mugs
-            for (const sy of [500, 742]) {
-              c.fillStyle = "rgba(0,0,0,0.3)"; c.fillRect(1120, sy + 26, 820, 16); c.fillStyle = "#3f2613"; c.fillRect(1110, sy, 840, 26); c.fillStyle = "#6a4323"; c.fillRect(1110, sy, 840, 6);
-              let x = 1130, i = sy; while (x < 1900) {
-                const kind = Math.floor(r(i++) * 4), w = 44 + r(i++) * 34, h = 70 + r(i++) * 70;
-                if (kind === 0) { c.fillStyle = "#b5651d"; c.beginPath(); c.roundRect(x, sy - h, w, h, 10); c.fill(); c.fillStyle = "#7a2d12"; c.fillRect(x + w * 0.3, sy - h - 14, w * 0.4, 16); c.fillStyle = "rgba(255,230,170,0.5)"; c.fillRect(x + 6, sy - h + 10, 6, h - 24); c.fillStyle = "#f3e6c8"; c.fillRect(x + 4, sy - h * 0.55, w - 8, h * 0.3); }
-                else if (kind === 1) { c.fillStyle = "#ece6d8"; c.beginPath(); c.roundRect(x, sy - 54, 54, 54, 6); c.fill(); c.strokeStyle = "#ece6d8"; c.lineWidth = 7; c.beginPath(); c.arc(x + 58, sy - 28, 14, -1.3, 1.3); c.stroke(); c.fillStyle = "#b3261e"; c.fillRect(x, sy - 30, 54, 8); }
-                else if (kind === 2) { c.fillStyle = "rgba(214,230,232,0.55)"; c.beginPath(); c.roundRect(x, sy - h, w, h, 8); c.fill(); c.fillStyle = "#3a1d0c"; c.fillRect(x + 4, sy - h * 0.7, w - 8, h * 0.7 - 4); c.fillStyle = "#c9ced6"; c.fillRect(x - 2, sy - h - 10, w + 4, 12); }
-                else { c.fillStyle = "#a5241b"; c.fillRect(x, sy - h * 0.8, w, h * 0.8); c.fillStyle = "#f6e7c4"; c.fillRect(x, sy - h * 0.55, w, h * 0.22); c.fillStyle = "#7a1712"; c.fillRect(x - 2, sy - h * 0.8 - 8, w + 4, 10); }
-                x += w + 18 + r(i++) * 26;
-              }
-            }
             // a string of bulbs across the top, and the corners falling away into shadow
             for (let i = 0; i <= 26; i++) { const x = 40 + i * 76, y = 96 + Math.sin(i / 26 * Math.PI * 5) * 26; const gb = c.createRadialGradient(x, y, 1, x, y, 30); gb.addColorStop(0, "rgba(255,244,200,1)"); gb.addColorStop(0.25, "rgba(255,200,110,0.6)"); gb.addColorStop(1, "rgba(255,170,80,0)"); c.fillStyle = gb; c.fillRect(x - 30, y - 30, 60, 60); }
             const vg = c.createRadialGradient(W / 2, H * 0.45, H * 0.3, W / 2, H * 0.45, W * 0.62); vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(10,5,0,0.62)"); c.fillStyle = vg; c.fillRect(0, 0, W, H);
           }));
-          return { sign, menu, open, planks, pine, inside };
+          // The shelves on the room's right-hand wall, painted on their own sheet (2.13 m x 1.23 m, about 960 px a
+          // metre, clear where the wall shows through): syrup jugs, jars, tins, mugs, plates and a sack of mix,
+          // each rounded with its own light and shadow.
+          const shelves = keep(canvasTex(2048, 1182, (c) => {
+            const hex = (h, k) => { const n = parseInt(h.slice(1), 16), f = (v) => Math.max(0, Math.min(255, Math.round(v * k))); return "rgb(" + f(n >> 16) + "," + f((n >> 8) & 255) + "," + f(n & 255) + ")"; };
+            const round = (x, w, col) => { const g = c.createLinearGradient(x, 0, x + w, 0); g.addColorStop(0, hex(col, 0.5)); g.addColorStop(0.16, hex(col, 0.82)); g.addColorStop(0.36, hex(col, 1.22)); g.addColorStop(0.6, hex(col, 0.95)); g.addColorStop(1, hex(col, 0.42)); return g; };
+            const cast = (draw) => { c.save(); c.shadowColor = "rgba(12,5,0,0.55)"; c.shadowBlur = 26; c.shadowOffsetX = 16; c.shadowOffsetY = 8; c.fillStyle = "rgba(20,10,2,0.9)"; draw(); c.fill(); c.restore(); };
+            const shine = (x, y, w, h, a) => { const g = c.createLinearGradient(x, 0, x + w, 0); g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(0.5, "rgba(255,250,235," + a + ")"); g.addColorStop(1, "rgba(255,255,255,0)"); c.fillStyle = g; c.beginPath(); c.roundRect(x, y, w, h, w / 2); c.fill(); };
+            const foot = (x, y, w) => { const g = c.createRadialGradient(x + w / 2, y, 2, x + w / 2, y, w * 0.62); g.addColorStop(0, "rgba(0,0,0,0.5)"); g.addColorStop(1, "rgba(0,0,0,0)"); c.fillStyle = g; c.fillRect(x - w * 0.2, y - 10, w * 1.4, 20); };
+            const tag = (x, y, w, h, text, ink, size) => {      // a paper label, its words, and a rule under them
+              c.fillStyle = "#f3e9d0"; c.beginPath(); c.roundRect(x, y, w, h, 6); c.fill(); c.strokeStyle = "rgba(90,50,20,0.55)"; c.lineWidth = 2; c.strokeRect(x + 5, y + 5, w - 10, h - 10);
+              const g = c.createLinearGradient(x, 0, x + w, 0); g.addColorStop(0, "rgba(0,0,0,0.3)"); g.addColorStop(0.3, "rgba(0,0,0,0)"); g.addColorStop(0.7, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,0.38)"); c.fillStyle = g; c.fillRect(x, y, w, h);
+              c.fillStyle = ink; c.textAlign = "center"; const lines = text.split("|"); c.font = "700 " + size + "px " + serif; lines.forEach((t, i) => c.fillText(t, x + w / 2, y + h / 2 + size * 0.35 + (i - (lines.length - 1) / 2) * size * 1.05, w - 14));
+            };
+            const jug = (x, y, w, h, col, text) => {             // a syrup jug: shoulders, a short neck, a loop handle, a cap
+              const nw = w * 0.36, nh = h * 0.16, body = () => { c.beginPath(); c.moveTo(x, y); c.lineTo(x, y - h * 0.62); c.quadraticCurveTo(x, y - h * 0.84, x + (w - nw) / 2, y - h + nh); c.lineTo(x + (w - nw) / 2, y - h); c.lineTo(x + (w + nw) / 2, y - h); c.lineTo(x + (w + nw) / 2, y - h + nh); c.quadraticCurveTo(x + w, y - h * 0.84, x + w, y - h * 0.62); c.lineTo(x + w, y); c.closePath(); };
+              cast(body); foot(x, y, w);
+              c.strokeStyle = hex(col, 0.7); c.lineWidth = w * 0.07; c.beginPath(); c.ellipse(x + (w + nw) / 2 + w * 0.13, y - h + nh * 1.15, w * 0.14, nh * 0.62, 0, 0, 7); c.stroke();
+              c.fillStyle = round(x, w, col); body(); c.fill();
+              const gl = c.createLinearGradient(0, y - h, 0, y); gl.addColorStop(0, "rgba(255,200,120,0.25)"); gl.addColorStop(0.5, "rgba(0,0,0,0)"); gl.addColorStop(1, "rgba(0,0,0,0.35)"); c.fillStyle = gl; body(); c.fill();
+              c.fillStyle = round(x + (w - nw) / 2 - 4, nw + 8, "#3a2a1c"); c.beginPath(); c.roundRect(x + (w - nw) / 2 - 4, y - h - 20, nw + 8, 26, 5); c.fill();
+              shine(x + w * 0.2, y - h * 0.66, w * 0.09, h * 0.56, 0.5);
+              if (text) tag(x + w * 0.12, y - h * 0.5, w * 0.76, h * 0.34, text, "#8a2a12", Math.min(34, w * 0.2));
+            };
+            const jar = (x, y, w, h, fill, level, bits) => {     // a glass jar with a screw lid, part full
+              cast(() => { c.beginPath(); c.roundRect(x, y - h, w, h, 14); }); foot(x, y, w);
+              c.fillStyle = "rgba(190,214,220,0.28)"; c.beginPath(); c.roundRect(x, y - h, w, h, [18, 18, 12, 12]); c.fill();
+              const top = y - h * level; c.save(); c.beginPath(); c.roundRect(x + 5, y - h + 5, w - 10, h - 9, [14, 14, 9, 9]); c.clip();
+              c.fillStyle = round(x, w, fill); c.fillRect(x, top, w, y - top);
+              if (bits) for (let i = 0; i < 90; i++) { const bx = x + 8 + ((i * 53) % 97) / 97 * (w - 16), by = top + 6 + ((i * 31) % 89) / 89 * (y - top - 10); c.fillStyle = bits[i % bits.length]; c.beginPath(); c.ellipse(bx, by, w * 0.075, w * 0.06, i, 0, 7); c.fill(); c.strokeStyle = "rgba(0,0,0,0.22)"; c.lineWidth = 1; c.stroke(); }
+              c.fillStyle = "rgba(255,255,255,0.16)"; c.beginPath(); c.ellipse(x + w / 2, top, w / 2 - 5, 7, 0, 0, 7); c.fill(); c.restore();
+              c.strokeStyle = "rgba(235,245,248,0.7)"; c.lineWidth = 3; c.beginPath(); c.roundRect(x + 1.5, y - h + 1.5, w - 3, h - 3, [18, 18, 12, 12]); c.stroke();
+              c.fillStyle = round(x - 4, w + 8, "#b9bec6"); c.beginPath(); c.roundRect(x - 4, y - h - 24, w + 8, 30, 5); c.fill(); c.fillStyle = "rgba(0,0,0,0.25)"; for (let i = 0; i < 3; i++) c.fillRect(x - 4, y - h - 17 + i * 8, w + 8, 2);
+              shine(x + w * 0.16, y - h * 0.9, w * 0.1, h * 0.78, 0.62); shine(x + w * 0.78, y - h * 0.8, w * 0.05, h * 0.5, 0.25);
+            };
+            const tin = (x, y, w, h, col, text) => {              // a canister with a pressed lid and a band
+              cast(() => { c.beginPath(); c.roundRect(x, y - h, w, h, 8); }); foot(x, y, w);
+              c.fillStyle = round(x, w, col); c.beginPath(); c.roundRect(x, y - h, w, h, [6, 6, 10, 10]); c.fill();
+              c.fillStyle = round(x - 3, w + 6, "#d9c9a4"); c.beginPath(); c.roundRect(x - 3, y - h - 6, w + 6, 34, 6); c.fill(); c.fillStyle = "rgba(0,0,0,0.3)"; c.fillRect(x - 3, y - h + 26, w + 6, 3);
+              c.fillStyle = "rgba(246,231,196,0.92)"; c.fillRect(x, y - h * 0.62, w, 4); c.fillRect(x, y - h * 0.2, w, 4);
+              c.fillStyle = "#f6e7c4"; c.textAlign = "center"; c.font = "800 " + Math.min(40, w * 0.24) + "px " + serif; c.fillText(text, x + w / 2, y - h * 0.36, w - 16);
+              const g = c.createLinearGradient(x, 0, x + w, 0); g.addColorStop(0, "rgba(0,0,0,0.3)"); g.addColorStop(0.3, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,0.4)"); c.fillStyle = g; c.fillRect(x, y - h * 0.62, w, h * 0.46);
+              shine(x + w * 0.2, y - h * 0.92, w * 0.08, h * 0.84, 0.35);
+            };
+            const mug = (x, y, w, h, col, band) => {              // a stoneware mug with its handle and a dark mouth
+              cast(() => { c.beginPath(); c.roundRect(x, y - h, w, h, 10); });
+              c.strokeStyle = hex(col, 0.72); c.lineWidth = w * 0.11; c.beginPath(); c.ellipse(x + w * 1.02, y - h * 0.5, w * 0.22, h * 0.27, 0, -1.9, 1.9); c.stroke();
+              c.fillStyle = round(x, w, col); c.beginPath(); c.roundRect(x, y - h, w, h, [4, 4, 14, 14]); c.fill();
+              if (band) { c.fillStyle = round(x, w, band); c.fillRect(x, y - h * 0.5, w, h * 0.17); }
+              c.fillStyle = hex(col, 1.15); c.beginPath(); c.ellipse(x + w / 2, y - h, w / 2, 7, 0, 0, 7); c.fill(); c.fillStyle = "rgba(40,22,10,0.85)"; c.beginPath(); c.ellipse(x + w / 2, y - h, w / 2 - 6, 4.5, 0, 0, 7); c.fill();
+              shine(x + w * 0.2, y - h * 0.88, w * 0.1, h * 0.76, 0.4);
+            };
+            const mugs = (x, y, col, band) => { foot(x, y, 104); mug(x, y, 104, 96, col, band); mug(x + 3, y - 102, 98, 92, col, band); };
+            const plates = (x, y, w, n) => {                      // a stack of plates, rim over rim
+              cast(() => { c.beginPath(); c.roundRect(x, y - n * 11 - 8, w, n * 11 + 8, 8); }); foot(x, y, w);
+              for (let i = 0; i < n; i++) { const py = y - 7 - i * 11; c.fillStyle = round(x, w, "#e9e4d8"); c.beginPath(); c.ellipse(x + w / 2, py, w / 2, 9, 0, 0, 7); c.fill(); c.strokeStyle = "rgba(60,40,20,0.4)"; c.lineWidth = 1.5; c.stroke(); }
+              c.fillStyle = "rgba(255,255,255,0.5)"; c.beginPath(); c.ellipse(x + w / 2, y - 7 - (n - 1) * 11, w / 2 - 14, 5, 0, 0, 7); c.fill();
+            };
+            const sack = (x, y, w, h, text) => {                  // a paper sack of mix, its top rolled over
+              const shape = () => { c.beginPath(); c.moveTo(x + 4, y); c.lineTo(x, y - h * 0.86); c.lineTo(x + w * 0.08, y - h); c.lineTo(x + w * 0.92, y - h); c.lineTo(x + w, y - h * 0.86); c.lineTo(x + w - 4, y); c.closePath(); };
+              cast(shape); foot(x, y, w); c.fillStyle = round(x, w, "#c9a36a"); shape(); c.fill();
+              c.fillStyle = hex("#c9a36a", 0.72); c.fillRect(x + w * 0.06, y - h, w * 0.88, h * 0.1); c.strokeStyle = "rgba(70,40,12,0.35)"; c.lineWidth = 2; for (let i = 1; i < 4; i++) { c.beginPath(); c.moveTo(x + w * i / 4, y - h * 0.88); c.lineTo(x + w * i / 4 + (i - 2) * 6, y); c.stroke(); }
+              tag(x + w * 0.1, y - h * 0.66, w * 0.8, h * 0.42, text, "#7a2412", Math.min(30, w * 0.17));
+            };
+            const cups = (x, y, w, n) => {                        // a sleeve of paper cups
+              cast(() => { c.beginPath(); c.roundRect(x, y - 60 - n * 13, w, 60 + n * 13, 6); }); foot(x, y, w);
+              for (let i = 0; i < n; i++) { const cy = y - i * 13, t = w * 0.1; c.fillStyle = round(x, w, i % 4 === 3 ? "#b3261e" : "#efe9dc"); c.beginPath(); c.moveTo(x + t, cy); c.lineTo(x, cy - 60); c.lineTo(x + w, cy - 60); c.lineTo(x + w - t, cy); c.closePath(); c.fill(); c.fillStyle = "rgba(0,0,0,0.22)"; c.fillRect(x, cy - 60, w, 3); }
+            };
+            const bottle = (x, y, w, h, col, capCol, text) => {   // a squeeze bottle of sauce with a pointed cap
+              cast(() => { c.beginPath(); c.roundRect(x, y - h * 0.8, w, h * 0.8, 12); }); foot(x, y, w);
+              c.fillStyle = round(x, w, col); c.beginPath(); c.roundRect(x, y - h * 0.78, w, h * 0.78, [w * 0.4, w * 0.4, 10, 10]); c.fill();
+              c.fillStyle = round(x + w * 0.3, w * 0.4, capCol); c.beginPath(); c.moveTo(x + w * 0.3, y - h * 0.76); c.lineTo(x + w * 0.44, y - h); c.lineTo(x + w * 0.56, y - h); c.lineTo(x + w * 0.7, y - h * 0.76); c.closePath(); c.fill();
+              tag(x + w * 0.08, y - h * 0.52, w * 0.84, h * 0.3, text, "#3a1d0c", Math.min(24, w * 0.24)); shine(x + w * 0.2, y - h * 0.72, w * 0.1, h * 0.64, 0.45);
+            };
+            for (const sy of [520, 1087]) {                        // the two boards on iron brackets, and their shadow on the wall
+              const gs = c.createLinearGradient(0, sy + 34, 0, sy + 95); gs.addColorStop(0, "rgba(10,4,0,0.62)"); gs.addColorStop(1, "rgba(10,4,0,0)"); c.fillStyle = gs; c.fillRect(30, sy + 34, 1988, 61);
+              for (const bx of [150, 1024, 1898]) { c.fillStyle = "#15110d"; c.beginPath(); c.moveTo(bx - 9, sy + 30); c.lineTo(bx + 9, sy + 30); c.lineTo(bx + 9, sy + 92); c.lineTo(bx - 9, sy + 92); c.closePath(); c.fill(); c.strokeStyle = "#15110d"; c.lineWidth = 8; c.beginPath(); c.moveTo(bx + 60, sy + 34); c.quadraticCurveTo(bx + 14, sy + 44, bx, sy + 90); c.stroke(); }
+              const gb = c.createLinearGradient(0, sy, 0, sy + 34); gb.addColorStop(0, "#8a5a2e"); gb.addColorStop(0.22, "#6a4020"); gb.addColorStop(1, "#3a2010"); c.fillStyle = gb; c.fillRect(24, sy, 2000, 34);
+              c.fillStyle = "rgba(255,220,160,0.35)"; c.fillRect(24, sy, 2000, 3); for (let i = 0; i < 26; i++) { c.fillStyle = "rgba(30,14,4,0.22)"; c.fillRect(30 + ((i * 197) % 1980), sy + 6 + (i * 7) % 22, 60 + (i * 37) % 160, 1.5); }
+            }
+            let y = 520;                                           // top shelf
+            jug(70, y, 190, 330, "#b4611c", "PURE|MAPLE"); jar(300, y, 150, 250, "#3a1d0c", 0.72); tin(490, y, 190, 270, "#a5241b", "COCOA"); mugs(730, y, "#ece6d8", "#b3261e");
+            jar(890, y, 160, 280, "#f4efe6", 0.8, ["#fbf7ef", "#f1e6dc", "#fde3e6"]); bottle(1100, y, 110, 300, "#4a2412", "#2a1408", "FUDGE"); jug(1260, y, 150, 250, "#c77a22", "MAPLE"); tin(1460, y, 170, 220, "#1f5a3a", "TEA"); cups(1680, y, 100, 16); jar(1830, y, 150, 210, "#d9a03a", 0.66);
+            y = 1087;                                              // bottom shelf
+            plates(60, y, 230, 12); jar(340, y, 160, 270, "#2a1508", 0.78, ["#3a1f0e", "#4a2a14", "#241106"]); sack(550, y, 220, 310, "WAFFLE|MIX"); tin(820, y, 180, 250, "#1f4f86", "SUGAR");
+            jug(1050, y, 180, 310, "#a9540f", "PURE|MAPLE"); mugs(1280, y, "#2f5a7a", "#f1e9d6"); jar(1440, y, 150, 240, "#f0e9da", 0.7, ["#e23b3b", "#f2b233", "#3f9b57", "#3b7fd9", "#f4f1ea"]); bottle(1640, y, 105, 290, "#b4611c", "#8a2a12", "MAPLE"); tin(1790, y, 190, 280, "#e9dcc0", "FLOUR");
+            // the tin of flour's letters want dark ink on its pale side
+            c.fillStyle = "#5a3418"; c.textAlign = "center"; c.font = "800 40px " + serif; c.fillText("FLOUR", 1885, y - 280 * 0.36, 174);
+          }));
+          return { sign, menu, open, planks, pine, inside, shelves };
         };
         const F = C.CABIN.floor;
         let cabinArtOnce = null;               // one set of painted boards for every cabin on the mountain
@@ -1146,6 +1291,7 @@
           // inside: the lit room, and the server at the hatch
           at(grp, box(2 * X - 0.1, 0.1, ZF - ZB - 0.1), dark, 0, F + 0.02, (ZF + ZB) / 2);
           at(grp, keep(new T.PlaneGeometry(4.5, 2.9)), keep(litMat({ map: art.inside }, 1.0)), 0, F + 1.5, -0.7);
+          at(grp, keep(new T.PlaneGeometry(1.546, 0.893)), keep(litMat({ map: art.shelves, transparent: true, alphaTest: 0.02 }, 1.0)), 0.955, F + 1.652, -0.68);
           const sv = new T.Mesh(keep(new T.PlaneGeometry(0.86, 0.72)), keep(litMat({ map: serverShackTex, transparent: true, alphaTest: 0.03 }, 1.08))); sv.userData.live = true; sv.position.set(-0.05, F + 1.435, 1.82); grp.add(sv);
           wd.servers.push({ mesh: sv, y: F + 1.435, x: p.x, z: p.z });
           goods(grp);
@@ -1294,6 +1440,7 @@
           at(grp, box(6.2, 0.1, 4.2), dark, 0, F + 0.02, 0);                                                              // floor
           // inside: the lit room, and the server at the window
           at(grp, keep(new T.PlaneGeometry(6.2, 3.9)), keep(litMat({ map: art.inside }, 1.0)), 0, F + 1.95, -0.25);
+          at(grp, keep(new T.PlaneGeometry(2.13, 1.23)), keep(litMat({ map: art.shelves, transparent: true, alphaTest: 0.02 }, 1.0)), 1.315, F + 2.155, -0.23);
           const sv = new T.Mesh(keep(new T.PlaneGeometry(0.86, 0.72)), keep(litMat({ map: serverTex, transparent: true, alphaTest: 0.03 }, 1.08))); sv.userData.live = true; sv.position.set(-0.05, F + 1.435, 1.82); grp.add(sv);
           wd.servers.push({ mesh: sv, y: F + 1.435, x: p.x, z: p.z });
           goods(grp);
@@ -1301,7 +1448,12 @@
           at(grp, keep(new T.PlaneGeometry(1.06, 1.42)), keep(new T.MeshLambertMaterial({ map: art.menu })), 2.56, F + 1.72, 2.47); at(grp, box(1.2, 1.56, 0.06), timber, 2.56, F + 1.72, 2.43);
           at(grp, keep(new T.PlaneGeometry(0.72, 0.36)), keep(new T.MeshLambertMaterial({ map: art.open })), -2.55, F + 2.35, 2.46); at(grp, box(0.78, 0.42, 0.04), timber, -2.55, F + 2.35, 2.43);
           at(grp, box(1.2, 0.07, 0.1), timber, -2.55, F + 1.25, 2.5);
-          [0xd8362b, 0xd8362b, 0x1f7fd1, 0x1f7fd1, 0xe9b521].forEach((col, i) => { const s = at(grp, box(i === 4 ? 0.26 : 0.085, i === 4 ? 1.45 : 1.62, 0.02), M(col, { roughness: 0.5 }), -3.05 + i * 0.15 + (i === 4 ? 0.18 : 0) + (i >> 1) * 0.08, F + (i === 4 ? 0.74 : 0.82), 2.62); s.rotation.x = -0.11; });
+          {                                    // two pairs of skis and a board leaning on the rail, tails on the deck, top sheets out
+            const D = SkiGear.DESIGNS, lean = (o, x, len, tilt, fan, roll) => { o.rotation.set(Math.PI / 2 - tilt, fan, roll); o.position.set(x, F + len / 2 * Math.cos(tilt) + 0.01, 2.56 + len / 2 * Math.sin(tilt) + 0.03); grp.add(o); };
+            lean(rackSki(D[1 % D.length].id), -3.06, 1.68, 0.1, 0.02, 0.1); lean(rackSki(D[1 % D.length].id), -2.92, 1.68, 0.115, -0.015, -0.08);
+            lean(rackSki(D[4 % D.length].id), -2.7, 1.68, 0.105, 0.025, 0.06); lean(rackSki(D[4 % D.length].id), -2.56, 1.68, 0.1, -0.02, -0.1);
+            lean(rackBoard(D[2 % D.length].id), -2.22, 1.6, 0.13, 0.03, 0);
+          }
           // strings of bulbs under the porch
           const bulb = keep(new T.SphereGeometry(0.05, 6, 5)), bulbM = keep(litMat({ color: 0xffffff }, 5.5, [1, 0.72, 0.36]));
           for (let i = 0; i <= 14; i++) { const u = i / 14; at(grp, bulb, bulbM, -3.6 + u * 7.2, beamY - 0.28 - Math.sin(u * Math.PI) * 0.22, 4.56); }
@@ -1412,16 +1564,16 @@
     function updatePeople() {
       const P = wd.people, w = g.world, cx = camera.position.x, cz = camera.position.z; let nw = 0;
       P.ski.n = P.board.n = P.foot.n = 0;
-      const put = (x, y, z, yaw, lean, kit, col, down, waf) => {
+      const put = (x, y, z, yaw, lean, kit, col, down, waf, staff) => {
         if (Math.abs(x - cx) > 460 || Math.abs(z - cz) > 460) return;
         const K = kit === 1 ? P.board : kit === 2 ? P.foot : P.ski; if (K.n >= P.max) return;
         tmpQ.setFromEuler(tmpE.set(down ? -1.45 : 0, -yaw, -lean * 0.5, "YXZ")); tmpS.set(1, 1, 1);
         tmpM.compose(tmpP.set(x, y + (down ? 0.25 : 0), z), tmpQ, tmpS);
-        const i = K.n++; K.j.setMatrixAt(i, tmpM); K.p.setMatrixAt(i, tmpM); K.r.setMatrixAt(i, tmpM); K.j.setColorAt(i, tmpC.setHex(JACKETS[col % 8])); K.p.setColorAt(i, tmpC.setHex(PANTS[(col * 5 + kit) % 6]));
+        const i = K.n++; K.j.setMatrixAt(i, tmpM); K.p.setMatrixAt(i, tmpM); K.r.setMatrixAt(i, tmpM); K.j.setColorAt(i, tmpC.setHex(JACKETS[col % 8])); K.p.setColorAt(i, tmpC.setHex(staff ? 0x121316 : PANTS[(col * 5 + kit) % 6]));
         if (waf && nw < 24) { const s = Math.sin(yaw), c = Math.cos(yaw); tmpM.compose(tmpP.set(x + s * 0.36 + c * 0.2, y + 1.27, z - c * 0.36 + s * 0.2), tmpQ, tmpS); P.waffle.setMatrixAt(nw, tmpM); P.waffle.setColorAt(nw++, tmpC.setHex(waf === "maple" ? 0xd9a03a : 0x7a4a22)); }
       };
       if (g.crowd) for (const p of g.crowd.list) if (p.on) put(p.x, p.y, p.z, p.yaw, p.lean, p.kit, p.col, p.down > 0, null);
-      for (const p of w.people) put(p.x, p.y, p.z, p.yaw, 0, p.kit, p.col, false, p.waffle);
+      for (const p of w.people) put(p.x, p.y, p.z, p.yaw, 0, p.kit, p.col, false, p.waffle, p.staff);
       for (const K of [P.ski, P.board, P.foot]) { for (const k of ["j", "p", "r"]) { K[k].count = K.n; K[k].instanceMatrix.needsUpdate = true; } K.j.instanceColor.needsUpdate = true; K.p.instanceColor.needsUpdate = true; }
       P.waffle.count = nw; P.waffle.instanceMatrix.needsUpdate = true; P.waffle.instanceColor.needsUpdate = true;
       g.peopleCount = P.ski.n + P.board.n + P.foot.n;

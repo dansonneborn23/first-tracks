@@ -25,12 +25,16 @@
   const SURFACE = new Set(["t-bar", "j-bar", "platter", "drag_lift", "rope_tow"]);
   const CHAIR_SPEED = 5;        // metres a second along the cable
   const CABLE_HALF = 2.4;       // the up and down cables sit this far either side of the lift line
-  const STATION_H = 3.25, SEAT_DROP = 2.55, SEAT_EYE = 0.82, LOAD_S = 7;
+  const STATION_H = 3.25, SEAT_DROP = 2.55, SEAT_EYE = 0.82;
+  // Riders load just past the bottom bullwheel, under the station roof, where the cable is still at
+  // station height and the seat comes by at knee height. (Further out the cable is already climbing.)
+  const LOAD_S = 0.8, SIT = 1.6;   // SIT: the seconds a rider takes to go from standing on the board to riding at the chair's speed
   const RIDABLE = new Set(["chair_lift", "gondola", "mixed_lift", "cable_car", "t-bar", "j-bar", "platter", "drag_lift", "rope_tow"]);
 
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
   const lerp = (a, b, t) => a + (b - a) * t;
   const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  const smoother = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * t * (t * (t * 6 - 15) + 10); };   // no jolt at either end
   const wrapPi = (a) => { a = (a + Math.PI) % (2 * Math.PI); if (a < 0) a += 2 * Math.PI; return a - Math.PI; };
 
   // The forest shader computes this same hash with uint arithmetic; keep the two in step.
@@ -232,13 +236,22 @@
         let ax = Infinity, bx = -Infinity, az = Infinity, bz = -Infinity;
         for (let k = 0; k < tr.n; k++) { ax = Math.min(ax, p[2 * k]); bx = Math.max(bx, p[2 * k]); az = Math.min(az, p[2 * k + 1]); bz = Math.max(bz, p[2 * k + 1]); }
         const [i0, i1] = cellRange(ax - 8, bx + 8, x0, mx), [j0, j1] = cellRange(az - 8, bz + 8, z0, mz);
+        // The distance to the outline is the least over its sides. Start from the side that was nearest to
+        // the cell before, and pass over any side whose box is already further off: the same answer, in
+        // a fraction of the sums (a big bowl has hundreds of sides and a hundred thousand cells).
+        let near = 0;
         for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
           const px = x0 + i * MASK_CELL, pz = z0 + j * MASK_CELL;
-          let inside = false, d = Infinity;
+          let inside = false, nq = near ? near - 1 : tr.n - 1, d = distSeg(px, pz, p[2 * near], p[2 * near + 1], p[2 * nq], p[2 * nq + 1]);
           for (let k = 0, q = tr.n - 1; k < tr.n; q = k++) {
             const xa = p[2 * k], za = p[2 * k + 1], xb = p[2 * q], zb = p[2 * q + 1];
             if ((za > pz) !== (zb > pz) && px < (xb - xa) * (pz - za) / (zb - za) + xa) inside = !inside;
-            d = Math.min(d, distSeg(px, pz, xa, za, xb, zb));
+            const ex = xa < xb ? (px < xa ? xa - px : px > xb ? px - xb : 0) : (px < xb ? xb - px : px > xa ? px - xa : 0);
+            if (ex >= d) continue;
+            const ez = za < zb ? (pz < za ? za - pz : pz > zb ? pz - zb : 0) : (pz < zb ? zb - pz : pz > za ? pz - za : 0);
+            if (ez >= d) continue;
+            const dk = distSeg(px, pz, xa, za, xb, zb);
+            if (dk < d) { d = dk; near = k; }
           }
           const edge = inside ? d : -d;
           if (edge > -8) paint(j * mx + i, tr, edge);
@@ -401,13 +414,17 @@
       for (const l of w.lifts) {
         if (!l.ridable || SURFACE.has(l.type)) continue;
         const L = w.liftLine(l), P = L.pts[0], rx = P.dz, rz = -P.dx;             // the up side is on this hand
-        for (const e of [-1.5, 1.5]) {                                           // two ropes funnel riders to the load board
+        for (const e of [-3.1, -1.5, 1.5]) {                                     // ropes: the rider's lane to the load board, and the waiting line beside it
           const ax = P.x + rx * (CABLE_HALF + e) - P.dx * 13, az = P.z + rz * (CABLE_HALF + e) - P.dz * 13, bx = P.x + rx * (CABLE_HALF + e) + P.dx * 3, bz = P.z + rz * (CABLE_HALF + e) + P.dz * 3;
           w.ropes.push({ ax, az, ay: w.height(ax, az), bx, bz, by: w.height(bx, bz) });
         }
         for (let k = 0; k < 3; k++) {
-          const d = 4.5 + k * 2.3, o = CABLE_HALF + (k % 2 ? 0.45 : -0.4), x = P.x + rx * o - P.dx * d, z = P.z + rz * o - P.dz * d, h = hash2(l.idx, k + 20);
+          const d = 4.6 + k * 2.3, o = CABLE_HALF - 2.3 + (k % 2 ? 0.25 : -0.2), x = P.x + rx * o - P.dx * d, z = P.z + rz * o - P.dz * d, h = hash2(l.idx, k + 20);
           w.people.push({ x, z, y: w.height(x, z), yaw: Math.atan2(P.dx, -P.dz) + ((h & 15) - 7) * 0.03, kit: h & 16 ? 1 : 0, col: (h >>> 5) % 8, lift: l.idx });
+        }
+        {                                                                        // the lift attendant, on foot beside the load board, a hand out for the chair
+          const x = P.x + rx * (CABLE_HALF + 1.8) + P.dx * (LOAD_S + 2.3), z = P.z + rz * (CABLE_HALF + 1.8) + P.dz * (LOAD_S + 2.3), fx = -P.dx * 0.9 - rx * 0.45, fz = -P.dz * 0.9 - rz * 0.45;
+          w.people.push({ x, z, y: w.height(x, z), yaw: Math.atan2(fx, -fz), kit: 2, col: 0, lift: l.idx, staff: true });
         }
       }
       for (const p of w.props) if (p.kind === "waffle") {                         // people eating their waffles either side of the window
@@ -790,13 +807,16 @@
     ride.t += dt; ride.blink = 0;
     chairPose(line, chairU(line, ride.k, time), ch);
     if (ride.phase === "load") {
-      const t = ride.t, a = smooth(0, ride.walk, t);
+      // wait at the gate for the chair ahead to clear, then slide in so as to be on the board 1.3 s before this one
+      const t = ride.t, t0 = Math.max(0, ride.board - 1.3 - ride.walk), a = smooth(t0, t0 + ride.walk, t);
       cam.x = lerp(ride.from.x, ride.load.x, a); cam.z = lerp(ride.from.z, ride.load.z, a); cam.y = w.height(cam.x, cam.z) + 1.65;
       const yaw = lerpAngle(ride.from.yaw, ride.yawUp, smooth(0, Math.min(1.4, ride.walk), t));
-      const back = smooth(ride.walk - 0.7, ride.walk + 0.3, t) * (1 - smooth(ride.board - 1.1, ride.board - 0.3, t));   // look round for the chair
-      cam.yaw = lerpAngle(yaw, Math.atan2(ch.x - cam.x, -(ch.z - cam.z)), back * 0.92); cam.pitch = -0.06 - 0.1 * back;
+      // a glance over the shoulder for the chair as it comes round the bullwheel, and back in good time
+      const back = smooth(ride.board - 2.4, ride.board - 1.5, t) * (1 - smooth(ride.board - 1.3, ride.board - 0.55, t));
+      cam.yaw = yaw + clamp(wrapPi(Math.atan2(ch.x - cam.x, -(ch.z - cam.z)) - yaw), -1.5, 1.5) * back * 0.7; cam.pitch = -0.06 - 0.06 * back;
       ride.left = ride.board - t + (L - LOAD_S) / CHAIR_SPEED;
-      if (t >= ride.board) { ride.phase = "ride1"; ride.t1 = 0; ride.sx = cam.x; ride.sy = cam.y; ride.sz = cam.z; }
+      // the sit-down starts before the chair arrives (SIT / 2 before), so the seat is met and not snatched
+      if (t >= ride.board - SIT / 2) { ride.phase = "ride1"; ride.t1 = 0; ride.sx = cam.x; ride.sy = cam.y; ride.sz = cam.z; ride.syaw = cam.yaw; ride.spitch = cam.pitch; }
       return ride;
     }
     // seated: a little right of the hanger, eyes above the seat
@@ -815,14 +835,23 @@
     cam.x = ex; cam.y = ey; cam.z = ez; cam.yaw = ride.yawUp + clamp(look || 0, -1, 1) * 1.35 + sway; cam.pitch = -0.13;
     if (ride.phase === "ride1") {
       ride.t1 += dt;
-      const a = smooth(0, 0.7, ride.t1);              // sitting down as the chair takes the weight
-      cam.x = lerp(ride.sx, ex, a); cam.y = lerp(ride.sy, ey, a) - 0.12 * Math.sin(Math.PI * clamp(ride.t1 / 0.7, 0, 1)); cam.z = lerp(ride.sz, ez, a);
-      ride.seat = a; ride.bar = smooth(1.3, 2.6, ride.t1);
-      if (ride.t1 > 3) ride.phase = "ride2";
+      // Sitting down. The rider moves off along the chair's own path, gathering speed evenly from a
+      // standstill (SIT / 2 before the chair reaches the board) to the chair's speed (SIT / 2 after), which
+      // is exactly where the two meet: the seat comes up from behind and is simply there. Their eyes go
+      // from standing over the board to seated beside the hanger over the same time.
+      const tau = clamp((ride.t - (ride.board - SIT / 2)) / SIT, 0, 1), a = smoother(0, 1, tau);
+      if (tau < 1) {
+        const V = chairPose(line, LOAD_S + CHAIR_SPEED * SIT * (tau * tau * tau - tau * tau * tau * tau / 2), ride.meet || (ride.meet = {})), vc = Math.cos(V.rot), vs = Math.sin(V.rot);
+        cam.x = V.x + (lx * vc + lz * vs) * a; cam.z = V.z + (-lx * vs + lz * vc) * a;
+        cam.y = lerp(ride.sy, V.y - SEAT_DROP + SEAT_EYE, a) - 0.04 * Math.sin(Math.PI * tau);
+      }
+      cam.yaw = lerpAngle(ride.syaw, cam.yaw, a); cam.pitch = lerp(ride.spitch, -0.13, a);
+      ride.seat = a; ride.bar = smooth(2.2, 3.6, ride.t1);
+      if (ride.t1 > 3.8) ride.phase = "ride2";
     }
     ride.left = Math.max(0, L - ch.s) / CHAIR_SPEED;
-    ride.bar = Math.min(ride.bar, 1 - smooth(L - 30, L - 14, ch.s));
-    if (!ch.up || ch.s >= L - 2.5) { ride.phase = "off"; ride.to = 0; ride.ox = cam.x; ride.oy = cam.y; ride.oz = cam.z; ride.oyaw = cam.yaw; }
+    if (ch.up) ride.bar = Math.min(ride.bar, 1 - smooth(L - 30, L - 14, ch.s));
+    if ((ride.phase === "ride2" || ride.t1 > 2) && (!ch.up || ch.s >= L - 2.5)) { ride.phase = "off"; ride.to = 0; ride.ox = cam.x; ride.oy = cam.y; ride.oz = cam.z; ride.oyaw = cam.yaw; }
     return ride;
   }
 
@@ -991,5 +1020,5 @@
     return trailList(w).filter(o => { let l = 0; for (const i of o.idx) if (done.has(i)) l += w.trails[i].len; return l >= SCORE.named * o.len; }).map(o => o.name);
   }
 
-  return { CAT, createCat, stepCat, nearCat, TRICK, trickAir, trickName, trickPoints, SCORE, createScore, stepScore, trailList, riddenNames, CABIN, BOOST, eatWaffle, createCrowd, stepCrowd, chairPose, chairU, startLift, stepLift, CHAIR_SPEED, CABLE_HALF, SEAT_DROP, SURFACE, createWorld, createRider, stepRider, autopilot, dropIn, hash2, vnoise, clamp, lerp, smooth, wrapPi, KIT, G, MASK_CELL, TREE_CELL, TREE_FILL, WIDTH, DIFF_NAME, CRASH_TIME };
+  return { CAT, createCat, stepCat, nearCat, TRICK, trickAir, trickName, trickPoints, SCORE, createScore, stepScore, trailList, riddenNames, LOAD_S, CABIN, BOOST, eatWaffle, createCrowd, stepCrowd, chairPose, chairU, startLift, stepLift, CHAIR_SPEED, CABLE_HALF, SEAT_DROP, SURFACE, createWorld, createRider, stepRider, autopilot, dropIn, hash2, vnoise, clamp, lerp, smooth, wrapPi, KIT, G, MASK_CELL, TREE_CELL, TREE_FILL, WIDTH, DIFF_NAME, CRASH_TIME };
 });
