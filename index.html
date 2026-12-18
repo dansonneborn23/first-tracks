@@ -1,0 +1,1060 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>First Tracks</title>
+  <link rel="icon" href="data:,">
+  <!-- First Tracks: a first-person ski and snowboard game on the real trails of Pico, Sugarbush and
+       Breckenridge. This page is the menus, the HUD, the trail map, the touch input and the game
+       loop. The world and physics are ski/ski-core.js, the picture is ski/ski-gfx.js, the sound is
+       ski/ski-audio.js, and the resort data is baked by tools/ski-bake.cjs into ski/data/.
+       Design: docs/superpowers/specs/2026-12-15-ski-game-design.md -->
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    :root { --ice: #8fd8ff; --gold: #fbbf24; --text: #f1f5f9; --dim: #a5b4c6; --glass: rgba(10, 16, 26, 0.62); --line: rgba(255, 255, 255, 0.14); }
+    html, body { height: 100%; width: 100%; background: #0b1018; color: var(--text); overflow: hidden; touch-action: none; overscroll-behavior: none;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+    #gl, #touch { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    #touch { z-index: 2; }
+    .screen { position: fixed; inset: 0; z-index: 5; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.3s ease, visibility 0s linear 0.3s; }
+    .screen.show { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 0.3s ease; }
+    .shade { background: linear-gradient(90deg, rgba(6, 10, 18, 0.9) 0%, rgba(6, 10, 18, 0.72) 38%, rgba(6, 10, 18, 0.1) 72%, rgba(6, 10, 18, 0) 100%); }
+    .col { position: absolute; left: 0; top: 0; bottom: 0; width: min(620px, 92vw); padding: 4.2vh 44px 3vh; display: flex; flex-direction: column; gap: 2.2vh; }
+    .eyebrow { font-size: 13px; letter-spacing: 0.34em; text-transform: uppercase; color: var(--ice); font-weight: 700; }
+    h1 { font-size: clamp(34px, 5.4vh, 54px); font-weight: 800; letter-spacing: -0.02em; line-height: 1.02; }
+    .sub { color: var(--dim); font-size: 16px; line-height: 1.4; }
+    .back { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; padding: 10px 18px 10px 14px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--line); color: var(--text); text-decoration: none; font-size: 16px; font-weight: 600; }
+    .label { font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); font-weight: 700; margin-bottom: 8px; }
+    .resorts { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .resort { padding: 8px 13px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); border: 2px solid transparent; cursor: pointer; }
+    .resort.sel { border-color: var(--ice); background: rgba(143, 216, 255, 0.14); }
+    .resort .nm { font-size: 17px; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .resort .rg { font-size: 12px; color: var(--dim); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #resort-info { font-size: 13.5px; line-height: 1.5; } #resort-info b { color: var(--text); } #resort-info .mix { display: inline-flex; gap: 10px; }
+    .resort .st { margin-left: auto; text-align: right; font-size: 13px; color: var(--dim); line-height: 1.5; white-space: nowrap; }
+    .resort .st b { color: var(--text); font-size: 15px; }
+    .mix { display: flex; gap: 10px; margin-top: 4px; font-size: 13px; color: var(--dim); align-items: center; }
+    .mix span { display: inline-flex; align-items: center; gap: 4px; }
+    .seg { display: flex; gap: 8px; }
+    .seg button { flex: 1; padding: 13px 8px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); border: 2px solid transparent; color: var(--text); font: inherit; font-size: 16px; font-weight: 650; cursor: pointer; }
+    .seg button.sel { border-color: var(--ice); background: rgba(143, 216, 255, 0.14); }
+    .cta { margin-top: auto; padding: 19px; border-radius: 16px; border: 0; background: linear-gradient(180deg, #a8e3ff, #5fbdf0); color: #062033; font: inherit; font-size: 21px; font-weight: 800; letter-spacing: 0.02em; cursor: pointer; box-shadow: 0 10px 34px rgba(95, 189, 240, 0.35); }
+    .cta:disabled { opacity: 0.45; }
+    .credit { font-size: 11.5px; color: rgba(165, 180, 198, 0.75); line-height: 1.4; }
+    .sym { display: inline-block; vertical-align: -0.16em; }
+
+    /* lift picker and pause map */
+    #s-lifts, #s-pause { background: rgba(6, 10, 18, 0.93); }
+    .mapwrap { position: absolute; left: 8vw; top: 11vh; bottom: 11vh; right: calc(402px + 8vw); border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: #dfe7f1; }
+    .mapwrap canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+    .zoom { position: absolute; right: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 8px; }
+    .zoom button { width: 52px; height: 52px; border-radius: 14px; border: 1px solid rgba(0, 0, 0, 0.18); background: rgba(255, 255, 255, 0.94); color: #16202c; font: inherit; font-size: 26px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); }
+    .areas { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); display: flex; gap: 6px; }
+    .areas button { padding: 9px 18px; border-radius: 999px; border: 1px solid rgba(0, 0, 0, 0.18); background: rgba(255, 255, 255, 0.9); color: #16202c; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+    .areas button.sel { background: #16202c; color: #fff; }
+    .ahead { margin: 8px 2px 0; }
+    .maphint { position: absolute; left: 14px; top: 14px; padding: 8px 14px; border-radius: 10px; background: rgba(255, 255, 255, 0.92); color: #16202c; font-size: 14px; font-weight: 700; pointer-events: none; }
+    #art { position: absolute; inset: 0; background: #101925; display: none; } #art.show { display: block; }
+    #art img, #art svg { position: absolute; inset: 0; width: 100%; height: 100%; } #art img { object-fit: contain; }
+    #art polyline { fill: none; stroke-linejoin: round; }
+    #art .hit { stroke: transparent; stroke-width: 46; stroke-linecap: round; cursor: pointer; pointer-events: stroke; }
+    #art .glow { stroke: #fbbf24; stroke-width: 11; stroke-linecap: round; opacity: 0; } #art .core { stroke: #7a1012; stroke-width: 3.2; stroke-linecap: round; opacity: 0; }
+    #art .top { fill: #fbbf24; stroke: #3b2a05; stroke-width: 2; opacity: 0; }
+    #art text { font: 750 15px "Segoe UI", system-ui, sans-serif; fill: #8f1216; stroke: rgba(255, 255, 255, 0.95); stroke-width: 4.5px; paint-order: stroke; stroke-linejoin: round; text-anchor: middle; pointer-events: none; }
+    #art .sel .glow, #art .sel .core, #art .sel .top { opacity: 1; } #art .sel text { font-weight: 850; font-size: 17px; fill: #5c0b0e; }
+    #b-art { position: absolute; left: 14px; top: 14px; padding: 9px 15px; border-radius: 10px; border: 0; background: rgba(255, 255, 255, 0.94); color: #16202c; font: inherit; font-size: 14px; font-weight: 750; cursor: pointer; display: none; z-index: 2; }
+    .side { position: absolute; right: 28px; top: 28px; bottom: 28px; width: 376px; display: flex; flex-direction: column; gap: 14px; }
+    .side h2 { font-size: 30px; font-weight: 800; letter-spacing: -0.01em; }
+    .lifts { flex: 1; overflow-y: auto; touch-action: pan-y; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
+    .lift { padding: 12px 16px; border-radius: 13px; background: rgba(255, 255, 255, 0.06); border: 2px solid transparent; cursor: pointer; }
+    .lift.sel { border-color: var(--gold); background: rgba(251, 191, 36, 0.13); }
+    .lift .nm { font-size: 18px; font-weight: 700; }
+    .lift .dt { font-size: 13px; color: var(--dim); margin-top: 2px; }
+    .row { display: flex; gap: 10px; }
+    .btn { flex: 1; padding: 15px 10px; border-radius: 13px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.08); color: var(--text); font: inherit; font-size: 17px; font-weight: 700; cursor: pointer; text-align: center; text-decoration: none; }
+    .btn.go { background: linear-gradient(180deg, #a8e3ff, #5fbdf0); color: #062033; border: 0; }
+    .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--dim); }
+
+    /* HUD */
+    #hud { position: fixed; inset: 0; z-index: 3; pointer-events: none; opacity: 0; transition: opacity 0.4s; }
+    #hud.show { opacity: 1; }
+    .glass { background: var(--glass); border: 1px solid var(--line); border-radius: 16px; }
+    #trail { position: absolute; left: 50%; top: 22px; transform: translateX(-50%); padding: 10px 22px 11px 16px; display: flex; align-items: center; gap: 12px; font-size: 24px; font-weight: 750; white-space: nowrap; transition: opacity 0.3s; }
+    #trail small { display: block; font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--dim); font-weight: 700; }
+    #speed { position: absolute; right: 26px; bottom: 236px; text-align: right; text-shadow: 0 2px 14px rgba(0, 0, 0, 0.55); }
+    #speed .v { font-size: 76px; font-weight: 800; letter-spacing: -0.03em; line-height: 0.9; font-variant-numeric: tabular-nums; }
+    #speed .u { font-size: 14px; letter-spacing: 0.24em; color: var(--dim); font-weight: 700; }
+    #stats { position: absolute; left: 26px; bottom: 26px; padding: 12px 18px; display: flex; gap: 22px; font-variant-numeric: tabular-nums; }
+    #stats div { font-size: 22px; font-weight: 750; }
+    #stats small { display: block; font-size: 10.5px; letter-spacing: 0.2em; color: var(--dim); font-weight: 700; }
+    #mini { position: absolute; right: 26px; bottom: 26px; width: 196px; height: 196px; border-radius: 50%; overflow: hidden; border: 2px solid rgba(255, 255, 255, 0.5); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45); }
+    #mini canvas { width: 100%; height: 100%; display: block; }
+    .hbtn { position: absolute; top: 20px; width: 54px; height: 54px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 22px; pointer-events: auto; cursor: pointer; color: var(--text); }
+    #b-home { left: 20px; } #b-pause { right: 20px; } #b-mute { right: 84px; }
+    .tag { position: absolute; left: 0; top: 0; padding: 6px 12px 7px 9px; border-radius: 11px; background: rgba(8, 13, 22, 0.78); border: 1px solid rgba(255, 255, 255, 0.22); font-size: 17px; font-weight: 700; white-space: nowrap; display: flex; align-items: center; gap: 8px; will-change: transform, opacity; opacity: 0; }
+    .tag small { font-size: 12px; color: var(--dim); font-weight: 650; margin-left: 2px; }
+    .tag::after { content: ""; position: absolute; left: 50%; top: 100%; width: 2px; height: 22px; background: linear-gradient(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0)); }
+    #ring { position: absolute; left: 0; top: 0; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.22); opacity: 0; transition: opacity 0.2s; }
+    #ring i { position: absolute; top: 50%; left: 50%; width: 34px; height: 34px; margin: -17px; border-radius: 50%; background: rgba(255, 255, 255, 0.85); box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4); }
+    #ring b { position: absolute; left: 50%; top: -6px; width: 2px; height: 18px; margin-left: -1px; background: rgba(255, 255, 255, 0.6); }
+    #hint { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); padding: 14px 24px; font-size: 18px; font-weight: 650; white-space: nowrap; opacity: 0; transition: opacity 0.6s; }
+    #hint.show { opacity: 1; }
+    #wipe { position: absolute; left: 0; right: 0; top: 38%; text-align: center; font-size: 62px; font-weight: 900; letter-spacing: 0.12em; color: #0c2236; opacity: 0; transition: opacity 0.25s; }
+    #wipe.show { opacity: 0.9; }
+    #base { position: absolute; left: 50%; bottom: 30px; transform: translate(-50%, 20px); width: min(680px, 80vw); padding: 18px 22px; pointer-events: none; opacity: 0; transition: opacity 0.35s, transform 0.35s; }
+    #base.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+    /* at the Waffle Hut: Maddie's words and the two waffles, down the right-hand side */
+    #waffle { position: absolute; right: 36px; top: 50%; transform: translate(30px, -50%); width: min(440px, 36vw); display: flex; flex-direction: column; gap: 12px; pointer-events: none; opacity: 0; transition: opacity 0.4s, transform 0.4s; }
+    #waffle.show { opacity: 1; transform: translate(0, -50%); pointer-events: auto; }
+    #waffle .bubble { position: relative; padding: 16px 20px 18px; background: rgba(250, 244, 232, 0.96); color: #2a1a0d; border-radius: 20px; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.4); }
+    #waffle .bubble::before { content: ""; position: absolute; left: -15px; top: 44px; border: 9px solid transparent; border-right-color: rgba(250, 244, 232, 0.96); border-left-width: 6px; }
+    #waffle .who { font-size: 12px; letter-spacing: 0.18em; color: #9a4a17; font-weight: 800; text-transform: uppercase; }
+    #waffle .say { font-size: 19px; line-height: 1.42; margin-top: 6px; font-weight: 550; }
+    #wf-row { display: flex; flex-direction: column; gap: 10px; }
+    .wf-btn { position: relative; height: 15vh; min-height: 104px; border: 2px solid rgba(255, 255, 255, 0.55); border-radius: 18px; overflow: hidden; background-size: cover; background-position: center; cursor: pointer; padding: 0; font: inherit; color: #fff; text-align: left; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4); }
+    .wf-btn span { position: absolute; left: 0; right: 0; bottom: 0; padding: 26px 18px 12px; background: linear-gradient(rgba(20, 10, 2, 0), rgba(20, 10, 2, 0.88)); }
+    .wf-btn b { display: block; font-size: 22px; font-weight: 800; } .wf-btn small { font-size: 14px; font-weight: 600; opacity: 0.88; }
+    .wf-btn i { position: absolute; right: 12px; top: 12px; padding: 5px 11px; border-radius: 999px; background: rgba(250, 244, 232, 0.94); color: #2a1a0d; font-size: 12px; font-weight: 800; font-style: normal; letter-spacing: 0.1em; text-transform: uppercase; }
+    #wf-leave { padding: 15px 10px; border-radius: 14px; border: 1px solid var(--line); background: rgba(8, 13, 22, 0.78); color: var(--text); font: inherit; font-size: 17px; font-weight: 700; cursor: pointer; }
+    #score { position: absolute; left: 90px; top: 20px; height: 54px; padding: 0 18px; display: flex; align-items: center; gap: 11px; font-variant-numeric: tabular-nums; }
+    #score small { font-size: 10.5px; letter-spacing: 0.2em; color: var(--dim); font-weight: 700; line-height: 1.25; } #score small em { display: block; font-style: normal; color: var(--text); letter-spacing: 0.06em; font-size: 12.5px; text-transform: none; }
+    #score b { font-size: 27px; font-weight: 800; } #score i { font-style: normal; font-weight: 800; font-size: 19px; color: var(--gold); min-width: 40px; opacity: 0; transition: opacity 0.3s; } #score i.on { opacity: 1; }
+    #pops { position: absolute; left: 50%; top: 176px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
+    .pop { padding: 7px 17px; border-radius: 20px; background: rgba(10, 16, 26, 0.74); font-weight: 750; font-size: 17px; white-space: nowrap; animation: pop 2.4s forwards; }
+    .pop b { color: var(--gold); margin-right: 9px; font-weight: 800; } .pop i { font-style: normal; color: var(--gold); margin-left: 9px; opacity: 0.85; } .pop.lost { color: #ffb0b0; }
+    @keyframes pop { 0% { opacity: 0; transform: translateY(10px) scale(0.92); } 9% { opacity: 1; transform: none; } 78% { opacity: 1; } 100% { opacity: 0; transform: translateY(-12px); } }
+    #hud.lift #score, #hud.lift #pops, #hud.cabin #score, #hud.cabin #pops { display: none; }
+    .bl { font-size: 10.5px; letter-spacing: 0.2em; color: var(--dim); font-weight: 700; text-transform: uppercase; margin: 2px 0 7px; }
+    .best { display: flex; gap: 8px; margin-bottom: 14px; }
+    .best div { flex: 1; padding: 8px 6px 9px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); border: 2px solid transparent; text-align: center; cursor: pointer; pointer-events: auto; font-variant-numeric: tabular-nums; }
+    .best div.me { border-color: var(--gold); background: rgba(251, 191, 36, 0.14); }
+    .best b { display: block; font-size: 15px; font-weight: 750; } .best span { font-size: 17px; font-weight: 800; } .best small { display: block; font-size: 10px; letter-spacing: 0.12em; color: var(--gold); font-weight: 800; height: 12px; text-transform: uppercase; }
+    #pause-best .best div { cursor: default; }
+    #hud.cabin #speed, #hud.cabin #stats, #hud.cabin #mini, #hud.cabin #tags, #hud.cabin #trail, #hud.cabin #boost, #hud.cabin #ring, #hud.cabin #base, #hud.cabin #hint, #hud.cabin #wipe { display: none; }
+    #hud.cabin #pw .slot { pointer-events: none; }
+    /* picking a board or a pair of skis */
+    .gear { border-radius: 14px; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line); padding: 6px 8px 8px; margin-top: 8px; }
+    #gear-big { width: 100%; height: 9.6vh; min-height: 74px; display: block; }
+    .gname { display: flex; align-items: baseline; gap: 10px; margin: 0 4px 7px; } .gname b { font-size: 17px; font-weight: 750; } .gname span { font-size: 13px; color: var(--dim); }
+    .chips { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+    .chip { border-radius: 9px; border: 2px solid transparent; background: rgba(255, 255, 255, 0.06); padding: 3px 4px; cursor: pointer; }
+    .chip.sel { border-color: var(--ice); background: rgba(143, 216, 255, 0.16); }
+    .chip canvas { width: 100%; height: 26px; display: block; pointer-events: none; }
+    #pw { position: absolute; left: 26px; bottom: 150px; display: flex; gap: 12px; align-items: center; }
+    #pw .slot { width: 84px; height: 84px; border-radius: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; pointer-events: auto; cursor: pointer; font-size: 11px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; border: 2px solid rgba(255, 255, 255, 0.28); }
+    #pw .slot.empty { opacity: 0.3; pointer-events: none; border-style: dashed; }
+    #pw .slot.chocolate { background: rgba(92, 48, 20, 0.82); } #pw .slot.maple { background: rgba(190, 118, 24, 0.82); }
+    #boost { position: absolute; left: 50%; top: 104px; transform: translateX(-50%); width: 300px; padding: 9px 14px 11px; text-align: center; font-size: 13px; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; opacity: 0; transition: opacity 0.3s; }
+    #boost.show { opacity: 1; } #boost .bar { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.18); margin-top: 7px; overflow: hidden; } #boost .bar i { display: block; height: 100%; background: #ffc857; }
+    #hud.lift #pw { display: none; }
+    #liftbar { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); display: flex; gap: 14px; white-space: nowrap; }
+    #b-skip, #b-ff { padding: 13px 26px; border-radius: 30px; font-size: 17px; font-weight: 700; pointer-events: auto; cursor: pointer; display: none; border: 2px solid transparent; }
+    #b-ff.on { border-color: var(--gold); background: rgba(251, 191, 36, 0.22); }
+    #hud.lift #b-skip, #hud.lift #b-ff { display: block; }
+    #hud.lift #speed, #hud.lift #stats, #hud.lift #mini, #hud.lift #tags { display: none; }
+    #catbar { position: absolute; left: 50%; bottom: 176px; transform: translateX(-50%); display: flex; gap: 14px; white-space: nowrap; }
+    #b-cat, #b-out { padding: 15px 30px; border-radius: 32px; font-size: 19px; font-weight: 750; pointer-events: auto; cursor: pointer; display: none; border: 2px solid var(--gold); }
+    #b-cat { background: rgba(196, 22, 28, 0.82); border-color: rgba(255, 255, 255, 0.5); }
+    #hud.nearcat #b-cat, #hud.cat #b-out { display: block; }
+    #hud.cat #pw, #hud.cat #boost, #hud.cat #base, #hud.cat #wipe, #hud.cat #tags, #hud.lift #catbar, #hud.cabin #catbar { display: none; }
+    #base h3 { font-size: 22px; font-weight: 800; }
+    #base .sum { display: flex; gap: 24px; margin: 10px 0 6px; font-variant-numeric: tabular-nums; }
+    #base .sum div { font-size: 24px; font-weight: 750; } #base .sum small { display: block; font-size: 10.5px; letter-spacing: 0.2em; color: var(--dim); font-weight: 700; }
+    #base .via { font-size: 14px; color: var(--dim); margin-bottom: 14px; line-height: 1.4; }
+    #fade { position: fixed; inset: 0; z-index: 8; background: #eef3f9; opacity: 0; pointer-events: none; transition: opacity 0.45s; }
+    #fade.show { opacity: 1; }
+    #load { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 14px; background: #0b1018; font-size: 20px; font-weight: 650; color: var(--dim); opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+    #load.show { opacity: 1; pointer-events: auto; }
+    #load .bar { width: 220px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+    #load .bar i { display: block; width: 40%; height: 100%; background: var(--ice); animation: slide 1.1s ease-in-out infinite; }
+    @keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+    #load:not(.show) .bar i { animation: none; }
+  </style>
+  <script src="vendor/three.min.js"></script>
+  <script src="ski/ski-core.js"></script>
+  <script src="ski/ski-gear.js"></script>
+  <script src="ski/ski-gfx.js"></script>
+  <script src="ski/ski-audio.js"></script>
+</head>
+<body>
+  <canvas id="gl"></canvas>
+  <div id="touch"></div>
+
+  <div id="hud">
+    <div class="hbtn glass" id="b-home" data-tap="quit">⌂</div>
+    <div class="hbtn glass" id="b-mute" data-tap="mute">🔊</div>
+    <div class="hbtn glass" id="b-pause" data-tap="pause">❚❚</div>
+    <div id="trail" class="glass"><span id="trail-sym"></span><span><small id="trail-diff"></small><span id="trail-name"></span></span></div>
+    <div id="score" class="glass"><small>SCORE<em id="sc-who"></em></small><b id="sc-total">0</b><i id="sc-mult"></i></div>
+    <div id="pops"></div>
+    <div id="tags"></div>
+    <div id="speed"><div class="v" id="spd">0</div><div class="u">MPH</div></div>
+    <div id="stats" class="glass">
+      <div><small>VERTICAL</small><span id="st-vert">0</span> ft</div>
+      <div><small>ELEVATION</small><span id="st-elev">0</span> ft</div>
+      <div><small>TOP</small><span id="st-top">0</span> mph</div>
+      <div><small>TIME</small><span id="st-time">0:00</span></div>
+    </div>
+    <div id="mini"><canvas id="mini-cv" width="392" height="392"></canvas></div>
+    <div id="ring"><b></b><i></i></div>
+    <div id="hint" class="glass">Drag left and right to carve · drag down to brake · second finger to tuck</div>
+    <div id="wipe">WIPEOUT</div>
+    <div id="pw"><div class="slot glass empty" data-tap="eat0"></div><div class="slot glass empty" data-tap="eat1"></div></div>
+    <div id="boost" class="glass"><span id="boost-name"></span><div class="bar"><i id="boost-bar"></i></div></div>
+    <div id="liftbar"><div id="b-ff" class="glass" data-tap="ff">Faster ››</div><div id="b-skip" class="glass" data-tap="skip">Skip to the top ›</div></div>
+    <div id="catbar"><div id="b-cat" class="glass" data-tap="hopin">Hop in the snowcat ›</div><div id="b-out" class="glass" data-tap="hopout">Hop out ›</div></div>
+    <div id="waffle">
+      <div class="bubble"><div class="who" id="wf-who">Maddie · Waffle Hut</div><div class="say" id="wf-say"></div></div>
+      <div id="wf-row">
+        <button class="wf-btn" data-tap="choc" style="background-image:url(ski/img/waffle-chocolate.jpg)"><i>Speed</i><span><b>Chocolate drizzle</b><small>Chocolate rush: nine seconds of speed</small></span></button>
+        <button class="wf-btn" data-tap="maple" style="background-image:url(ski/img/waffle-maple.jpg)"><i>Air</i><span><b>Maple drizzle</b><small>Maple air: big, floaty jumps</small></span></button>
+      </div>
+      <button id="wf-leave" data-tap="leave">Back to the snow ›</button>
+    </div>
+    <div id="base" class="glass">
+      <h3 id="base-title"></h3>
+      <div class="sum">
+        <div><small>SCORE</small><span id="bs-score"></span></div><div><small>VERTICAL</small><span id="bs-vert"></span></div><div><small>TOP SPEED</small><span id="bs-top"></span></div>
+        <div><small>TIME</small><span id="bs-time"></span></div><div><small>FALLS</small><span id="bs-falls"></span></div>
+      </div>
+      <div class="via" id="bs-via"></div>
+      <div id="bs-board"></div>
+      <div class="row"><button class="btn go" data-tap="ride" id="base-ride"></button><button class="btn" data-tap="cabin" id="base-cabin">Waffle Hut</button><button class="btn" data-tap="hopin" id="base-cat">Drive the snowcat</button><button class="btn" data-tap="pause">Trail map</button></div>
+    </div>
+  </div>
+
+  <div class="screen shade show" id="s-menu">
+    <div class="col">
+      
+      <div><div class="eyebrow">First Tracks</div><h1>Who's riding?</h1></div>
+      <div><div class="seg" id="seg-who"></div></div>
+      <div><div class="label">Ride</div><div class="seg" id="seg-kit"><button data-kit="board">Snowboard</button><button data-kit="ski">Skis</button></div>
+        <div class="gear"><canvas id="gear-big"></canvas><div class="gname"><b id="gear-name"></b><span id="gear-note"></span></div><div class="chips" id="chips"></div></div></div>
+      <div><div class="label">Conditions</div><div class="seg" id="seg-cond"><button data-cond="bluebird">Bluebird</button><button data-cond="golden">Golden hour</button><button data-cond="storm">Powder day</button></div></div>
+      <button class="cta" id="b-lifts" data-tap="lifts">Pick a mountain ›</button>
+      <div class="credit">Real trails and lifts © OpenStreetMap contributors. Elevation from Mapzen terrain tiles. Trail widths and tree cover are estimated.</div>
+    </div>
+  </div>
+
+  <div class="screen" id="s-lifts">
+    <div class="mapwrap" data-map="lifts"><canvas id="map-lifts"></canvas><div id="art"><img alt=""><svg viewBox="0 0 1000 776" preserveAspectRatio="xMidYMid meet"></svg></div><button id="b-art" data-tap="art"></button><div class="areas"></div><div class="zoom"><button data-zoom="in">+</button><button data-zoom="out">−</button><button data-zoom="fit">⤢</button></div><div class="maphint" style="top:auto;bottom:62px">Tap a lift on the map or in the list</div></div>
+    <div class="side">
+      <div><div class="eyebrow" id="lifts-eyebrow"></div><h2>Pick your mountain</h2></div>
+      <div class="resorts" id="resorts"></div>
+      <div class="sub" id="resort-info"></div>
+      <div class="legend" id="legend"></div>
+      <div class="label" style="margin:0">Which lift?</div>
+      <div class="lifts" id="lifts"></div>
+      <div class="row"><button class="btn" data-tap="menu">‹ Back</button><button class="btn" data-tap="rideup">▲ Ride up</button><button class="btn go" data-tap="drop">Drop in</button></div>
+    </div>
+  </div>
+
+  <div class="screen" id="s-pause">
+    <div class="mapwrap" data-map="pause"><canvas id="map-pause"></canvas><div class="areas"></div><div class="zoom"><button data-zoom="in">+</button><button data-zoom="out">−</button><button data-zoom="fit">⤢</button></div></div>
+    <div class="side">
+      <div><div class="eyebrow" id="pause-eyebrow"></div><h2>Trail map</h2></div>
+      <div class="legend" id="legend2"></div>
+      <div class="sub" id="pause-where"></div>
+      <div id="pause-best" style="flex:1"></div>
+      <div class="row"><button class="btn go" data-tap="resume">Resume</button></div>
+      <div class="row" id="pause-cabin-row"><button class="btn" data-tap="gocabin" id="pause-cabin">Go to the Waffle Hut</button></div>
+      <div class="row"><button class="btn" data-tap="lifts">Pick a lift</button><button class="btn" data-tap="menu">Quit run</button></div>
+    </div>
+  </div>
+
+  <div id="fade"></div>
+  <div id="load" class="show"><div id="load-text">Loading the mountain…</div><div class="bar"><i></i></div></div>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const C = SkiCore;
+const storage = { get(k) { try { return localStorage.getItem("firsttracks." + k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem("firsttracks." + k, v); } catch (e) {} } };
+const Q = new URLSearchParams(location.search);
+const RESORTS = [
+  { id: "pico", name: "Pico Mountain", region: "Killington, Vermont" },
+  { id: "sugarbush", name: "Sugarbush", region: "Warren, Vermont", split: { lat: 44.158, south: "Lincoln Peak", north: "Mt. Ellen" } },
+  { id: "breckenridge", name: "Breckenridge", region: "Summit County, Colorado" },
+  { id: "madriver", name: "Mad River Glen", region: "Waitsfield, Vermont" },
+  { id: "cochrans", name: "Cochran's Ski Area", region: "Richmond, Vermont" },
+];
+const FT = 3.28084, MPH = 2.23694;
+const DCOL = ["#1fa24a", "#1d63d8", "#0e0f12", "#0e0f12"];
+const fmt = (n) => Math.round(n).toLocaleString("en-US");
+const clock = (t) => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
+function symHTML(d, px) {
+  const s = px || 22;
+  const dia = (x) => `<path d="M${x} 2 L${x + 8} 12 L${x} 22 L${x - 8} 12 Z" fill="#0b0b0d" stroke="#fff" stroke-width="1.6"/>`;
+  const body = d === 0 ? `<circle cx="12" cy="12" r="9" fill="#1fa24a" stroke="#fff" stroke-width="1.6"/>` : d === 1 ? `<rect x="3.5" y="3.5" width="17" height="17" fill="#1d63d8" stroke="#fff" stroke-width="1.6"/>` : d === 2 ? dia(12) : dia(9) + dia(23);
+  const w = d === 3 ? 32 : 24;
+  return `<svg class="sym" width="${s * w / 24}" height="${s}" viewBox="0 0 ${w} 24">${body}</svg>`;
+}
+
+// ------------------------------------------------------------------ state
+let gfx = null, world = null, rider = null, miniData = null, audio = null;
+let state = "menu";                       // menu | lifts | ride | paused
+let resortId = RESORTS.some(r => r.id === (Q.get("resort") || storage.get("resort"))) ? (Q.get("resort") || storage.get("resort")) : "pico";
+let kit = (Q.get("kit") || storage.get("kit")) === "ski" ? "ski" : "board";
+const design = { board: SkiGear.byId(Q.get("design") || storage.get("design.board")).id, ski: SkiGear.byId(Q.get("design") || storage.get("design.ski")).id };   // the chosen top sheet, one for each kit
+let cond = SkiGfx.CONDITIONS[Q.get("cond") || storage.get("cond")] ? (Q.get("cond") || storage.get("cond")) : "bluebird";
+let liftSel = -1, lastLift = -1, autoRide = Q.get("auto") === "1", ap = {}, attractT = 0, stuckT = 0, crowd = null;
+const ICE = { bluebird: 1, golden: 1.15, storm: 0.25 }, CROWD = Q.get("crowd") == null ? 36 : Math.max(0, parseInt(Q.get("crowd"), 10) || 0);
+let time = 0, last = 0, frameNo = 0, held = 0, baseShown = false, loading = false;
+const inp = { lean: 0, brake: 0, tuck: 0, up: 0, tricks: true };       // up: a drag upwards, which in the air is a front flip
+
+// ------------------------------------------------------------------ the trail map
+// A resort is one or more mountains (Sugarbush is two), each with a map of its own. Like a printed
+// trail map, a mountain's map is turned so its lifts climb up the page: summits at the top, lodges
+// at the bottom. A compass shows where north went.
+function buildAreas(w) {
+  const cfg = RESORTS.find(r => r.id === w.id).split, zs = cfg ? -(cfg.lat - w.lat0) * 110540 : 0;
+  const side = (o) => { if (!cfg) return 0; let z = 0; for (let k = 0; k < o.n; k++) z += o.pts[2 * k + 1] / o.n; return z > zs ? 0 : 1; };
+  const areas = (cfg ? [cfg.south, cfg.north] : [w.name]).map(name => ({ name, x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity, ux: 0, uz: 0, parts: [], relief: null }));
+  const take = (o) => { const a = areas[o.map]; a.parts.push(o); for (let k = 0; k < o.n; k++) { a.x0 = Math.min(a.x0, o.pts[2 * k]); a.x1 = Math.max(a.x1, o.pts[2 * k]); a.z0 = Math.min(a.z0, o.pts[2 * k + 1]); a.z1 = Math.max(a.z1, o.pts[2 * k + 1]); } };
+  for (const t of w.trails) { t.map = side(t); take(t); }
+  for (const l of w.lifts) {
+    l.map = side(l); l.crosses = !!cfg && (l.bottom.z > zs) !== (l.top.z > zs);       // a lift from one mountain to the other
+    if (l.crosses) continue;
+    take(l); if (l.ridable) { areas[l.map].ux += l.top.x - l.bottom.x; areas[l.map].uz += l.top.z - l.bottom.z; }
+  }
+  for (const a of areas) {
+    a.rot = -Math.PI / 2 - Math.atan2(a.uz, a.ux);                                      // turns "up the lifts" into "up the page"
+    const cs = Math.cos(a.rot), sn = Math.sin(a.rot); let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (const o of a.parts) for (let k = 0; k < o.n; k++) { const x = o.pts[2 * k], z = o.pts[2 * k + 1], u = x * cs - z * sn, v = x * sn + z * cs; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+    a.ext = { u0, u1, v0, v1 };
+  }
+  return areas;
+}
+// Hillshade lit from the page's top left, forest from the tree raster, a contour every 100 ft.
+function reliefFor(w, a) {
+  if (a.relief) return a.relief;
+  const ax = Math.max(w.x0 + 20, a.x0 - 900), bx = Math.min(w.x1 - 20, a.x1 + 900), az = Math.max(w.z0 + 20, a.z0 - 900), bz = Math.min(w.z1 - 20, a.z1 + 900);
+  const S = Math.min(0.5, 2200 / Math.max(bx - ax, bz - az)), cw = Math.round((bx - ax) * S), ch = Math.round((bz - az) * S);
+  const cs = Math.cos(a.rot), sn = Math.sin(a.rot), lx = -0.78 * cs - 0.63 * sn, lz = 0.78 * sn - 0.63 * cs;   // the light's side, in world axes
+  const { nx, nz, cell, H } = w, shade = new Float32Array(nx * nz);
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const dx = (H[j * nx + Math.min(nx - 1, i + 1)] - H[j * nx + Math.max(0, i - 1)]) / (2 * cell), dz = (H[Math.min(nz - 1, j + 1) * nx + i] - H[Math.max(0, j - 1) * nx + i]) / (2 * cell);
+    shade[j * nx + i] = C.clamp(0.8 - (dx * lx + dz * lz) * 0.85, 0.38, 1.16);
+  }
+  const cv = document.createElement("canvas"); cv.width = cw; cv.height = ch;
+  const rc = cv.getContext("2d"), img = rc.createImageData(cw, ch), d = img.data, prev = new Int32Array(cw);
+  for (let py = 0, o = 0; py < ch; py++) {
+    let left = 0;
+    for (let px = 0; px < cw; px++, o += 4) {
+      const x = ax + (px + 0.5) / S, z = az + (py + 0.5) / S;
+      const fx = (x - w.x0) / cell, fz = (z - w.z0) / cell, i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, q = j * nx + i;
+      let sh = (shade[q] * (1 - u) + shade[q + 1] * u) * (1 - v) + (shade[q + nx] * (1 - u) + shade[q + nx + 1] * u) * v;
+      const e = (H[q] * (1 - u) + H[q + 1] * u) * (1 - v) + (H[q + nx] * (1 - u) + H[q + nx + 1] * u) * v;
+      const ci = Math.floor((e + w.hMin) * FT / 100);
+      if (px && py && (ci !== left || ci !== prev[px])) sh *= (Math.max(ci, left, prev[px]) % 5 === 0) ? 0.8 : 0.91;
+      left = ci; prev[px] = ci;
+      const t = C.smooth(0.04, 0.4, w.treesAt(x, z)) * 0.9;
+      d[o] = C.lerp(240, 80, t) * sh; d[o + 1] = C.lerp(245, 112, t) * sh; d[o + 2] = C.lerp(252, 97, t) * sh;
+      d[o + 3] = 255 * Math.min(1, Math.min(px, py, cw - 1 - px, ch - 1 - py) / 60);     // fade out at the edge of the data
+    }
+  }
+  rc.putImageData(img, 0, 0);
+  return a.relief = { cv, ax, az, bx, bz };
+}
+// The HUD minimap's picture: the whole resort, north up (the HUD turns it to the rider's heading).
+function buildMini(w) {
+  let ax = Infinity, bx = -Infinity, az = Infinity, bz = -Infinity;
+  for (const o of w.trails.concat(w.lifts)) for (let k = 0; k < o.n; k++) { ax = Math.min(ax, o.pts[2 * k]); bx = Math.max(bx, o.pts[2 * k]); az = Math.min(az, o.pts[2 * k + 1]); bz = Math.max(bz, o.pts[2 * k + 1]); }
+  ax = Math.max(w.x0 + 20, ax - 500); bx = Math.min(w.x1 - 20, bx + 500); az = Math.max(w.z0 + 20, az - 500); bz = Math.min(w.z1 - 20, bz + 500);
+  const MS = 1500 / Math.max(bx - ax, bz - az), mini = document.createElement("canvas"); mini.width = Math.round((bx - ax) * MS); mini.height = Math.round((bz - az) * MS);
+  const lo = document.createElement("canvas"); lo.width = mini.width >> 1; lo.height = mini.height >> 1;
+  const lc = lo.getContext("2d"), img = lc.createImageData(lo.width, lo.height), d = img.data;
+  for (let py = 0, o = 0; py < lo.height; py++) for (let px = 0; px < lo.width; px++, o += 4) {
+    const x = ax + (px + 0.5) * 2 / MS, z = az + (py + 0.5) * 2 / MS, e = 10;
+    const dx = (w.farH(x + e, z) - w.farH(x - e, z)) / (2 * e), dz = (w.farH(x, z + e) - w.farH(x, z - e)) / (2 * e);
+    const sh = C.clamp(0.8 + (dx * 0.62 + dz * 0.5) * 0.95, 0.42, 1.12), t = C.smooth(0.04, 0.4, w.treesAt(x, z)) * 0.9;
+    d[o] = C.lerp(238, 78, t) * sh; d[o + 1] = C.lerp(243, 108, t) * sh; d[o + 2] = C.lerp(251, 94, t) * sh; d[o + 3] = 255;
+  }
+  lc.putImageData(img, 0, 0);
+  const c = mini.getContext("2d"); c.imageSmoothingQuality = "high"; c.drawImage(lo, 0, 0, mini.width, mini.height);
+  const path = (o) => { c.beginPath(); for (let k = 0; k < o.n; k++) c[k ? "lineTo" : "moveTo"]((o.pts[2 * k] - ax) * MS, (o.pts[2 * k + 1] - az) * MS); };
+  c.lineCap = c.lineJoin = "round";
+  for (const pass of [0, 1]) for (const df of [0, 1, 2, 3]) for (const t of w.trails) {
+    if (t.diff !== df) continue;
+    path(t);
+    if (t.area) { if (pass) { c.closePath(); c.globalAlpha = 0.3; c.fillStyle = DCOL[df]; c.fill(); c.globalAlpha = 1; } continue; }
+    const lw = Math.max(2.4, t.width * MS * 0.4);
+    c.setLineDash(t.glade ? [lw * 1.6, lw * 1.4] : []);
+    if (!pass) { c.strokeStyle = "rgba(255,255,255,0.9)"; c.lineWidth = lw + 2.4; } else { c.strokeStyle = DCOL[df]; c.lineWidth = lw; }
+    c.stroke();
+  }
+  c.setLineDash([]);
+  for (const l of w.lifts) { path(l); c.strokeStyle = "#c2181b"; c.lineWidth = l.ridable ? 2.6 : 1.4; c.stroke(); }
+  return { mini, ax, az, MS };
+}
+// Names for the maps: every named trail piece, the longest piece of each name first.
+function buildLabels(w) {
+  const longest = new Map(), labels = [];
+  for (const t of w.trails) if (t.name && (!longest.has(t.name) || longest.get(t.name).len < t.len)) longest.set(t.name, t);
+  for (const t of w.trails) {
+    if (!t.name) continue;
+    let x = 0, z = 0, ang = 0;
+    if (t.area) { for (let k = 0; k < t.n; k++) { x += t.pts[2 * k] / t.n; z += t.pts[2 * k + 1] / t.n; } }
+    else {
+      let k = 1; while (k < t.n - 1 && t.cum[k] < t.len / 2) k++;
+      const f = (t.len / 2 - t.cum[k - 1]) / Math.max(1e-3, t.cum[k] - t.cum[k - 1]);
+      x = C.lerp(t.pts[2 * k - 2], t.pts[2 * k], f); z = C.lerp(t.pts[2 * k - 1], t.pts[2 * k + 1], f);
+      const a = Math.max(0, k - 2), b = Math.min(t.n - 1, k + 1);
+      ang = Math.atan2(t.pts[2 * b + 1] - t.pts[2 * a + 1], t.pts[2 * b] - t.pts[2 * a]);
+    }
+    labels.push({ text: t.name, diff: t.diff, x, z, ang, flat: t.area, len: t.area ? 400 : t.len, first: longest.get(t.name) === t });
+  }
+  return labels.sort((p, q) => (q.first - p.first) || (q.len - p.len));
+}
+const dist2seg = (px, pz, ax, az, bx, bz) => { const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz, t = l2 > 0 ? C.clamp(((px - ax) * dx + (pz - az) * dz) / l2, 0, 1) : 0; return Math.hypot(px - ax - dx * t, pz - az - dz * t); };
+const upright = (a) => { a = Math.atan2(Math.sin(a), Math.cos(a)); return a > Math.PI / 2 ? a - Math.PI : a < -Math.PI / 2 ? a + Math.PI : a; };
+
+// A map of one mountain that you can drag, pinch, wheel and button-zoom. Trails, lifts and names
+// are redrawn at every zoom, so lines stay sharp and more names appear as there is room for them.
+class MapView {
+  constructor(canvas, onTap) {
+    this.cv = canvas; this.c = canvas.getContext("2d"); this.k = 0; this.kFit = 0; this.cx = 0; this.cz = 0; this.area = 0; this.opt = {}; this.onTap = onTap; this.pts = new Map(); this.queued = false; this.down = null;
+    canvas.addEventListener("pointerdown", (e) => { canvas.setPointerCapture(e.pointerId); this.pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); this.down = this.pts.size === 1 ? { x: e.clientX, y: e.clientY, moved: false } : null; });
+    canvas.addEventListener("pointermove", (e) => {
+      const p = this.pts.get(e.pointerId); if (!p || !this.k) return;
+      if (this.pts.size === 1) { const d = this.unturn(e.clientX - p.x, e.clientY - p.y); this.cx -= d[0]; this.cz -= d[1]; }
+      else { const o = [...this.pts.entries()].find(q => q[0] !== e.pointerId)[1], d0 = Math.hypot(p.x - o.x, p.y - o.y), d1 = Math.hypot(e.clientX - o.x, e.clientY - o.y); if (d0 > 4) this.zoomAt(d1 / d0, (e.clientX + o.x) / 2, (e.clientY + o.y) / 2); }
+      if (this.down && Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) > 9) this.down.moved = true;
+      p.x = e.clientX; p.y = e.clientY; this.clamp(); this.invalidate();
+    });
+    const up = (e) => {
+      if (!this.pts.delete(e.pointerId)) return;
+      if (e.type === "pointerup" && this.down && !this.down.moved && this.onTap && this.k) { const r = canvas.getBoundingClientRect(), d = this.unturn(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2); this.onTap(this.cx + d[0], this.cz + d[1], this.k); }
+      this.down = null;
+    };
+    canvas.addEventListener("pointerup", up); canvas.addEventListener("pointercancel", up);
+    canvas.addEventListener("wheel", (e) => { e.preventDefault(); this.zoomAt(e.deltaY < 0 ? 1.25 : 0.8, e.clientX, e.clientY); }, { passive: false });
+  }
+  get rot() { return areas[this.area].rot; }
+  unturn(px, py) { const cs = Math.cos(this.rot), sn = Math.sin(this.rot); return [(px * cs + py * sn) / this.k, (-px * sn + py * cs) / this.k]; }   // screen offset -> world offset
+  screenOf(x, z) { const r = this.cv.getBoundingClientRect(), cs = Math.cos(this.rot), sn = Math.sin(this.rot), dx = x - this.cx, dz = z - this.cz; return [r.left + r.width / 2 + (dx * cs - dz * sn) * this.k, r.top + r.height / 2 + (dx * sn + dz * cs) * this.k]; }
+  setArea(i) { this.area = C.clamp(i, 0, areas.length - 1); this.fit(); }
+  // the whole mountain with room around it
+  fit() {
+    const r = this.cv.getBoundingClientRect(); if (!areas || !r.width) return;
+    const a = areas[this.area], e = a.ext, cs = Math.cos(a.rot), sn = Math.sin(a.rot), u = (e.u0 + e.u1) / 2, v = (e.v0 + e.v1) / 2;
+    this.kFit = Math.min(r.width / (e.u1 - e.u0), r.height / (e.v1 - e.v0)); this.k = this.kFit * 0.8;
+    this.cx = u * cs + v * sn; this.cz = -u * sn + v * cs; this.invalidate();
+  }
+  clamp() { const a = areas[this.area]; this.cx = C.clamp(this.cx, a.x0 - 250, a.x1 + 250); this.cz = C.clamp(this.cz, a.z0 - 250, a.z1 + 250); }
+  zoomAt(f, clientX, clientY) {
+    if (!this.k) return;
+    const r = this.cv.getBoundingClientRect(), ox = clientX == null ? 0 : clientX - r.left - r.width / 2, oy = clientY == null ? 0 : clientY - r.top - r.height / 2;
+    const a = this.unturn(ox, oy), wx = this.cx + a[0], wz = this.cz + a[1];
+    this.k = C.clamp(this.k * f, this.kFit * 0.55, 1.5);
+    const b = this.unturn(ox, oy); this.cx = wx - b[0]; this.cz = wz - b[1]; this.clamp(); this.invalidate();
+  }
+  center(x, z, k) { if (!this.kFit) this.fit(); this.cx = x; this.cz = z; if (k) this.k = C.clamp(k, this.kFit * 0.55, 1.5); this.clamp(); this.invalidate(); }
+  invalidate() { if (this.queued) return; this.queued = true; requestAnimationFrame(() => { this.queued = false; this.draw(); }); }
+  draw() {
+    const cv = this.cv, r = cv.getBoundingClientRect(); if (!areas || !r.width) return;
+    if (!this.k) { this.fit(); if (!this.k) return; }
+    const dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.round(r.width * dpr), Hh = Math.round(r.height * dpr);
+    if (cv.width !== W || cv.height !== Hh) { cv.width = W; cv.height = Hh; }
+    const c = this.c, k = this.k * dpr, th = this.rot, cs = Math.cos(th), sn = Math.sin(th), cx = this.cx, cz = this.cz, opt = this.opt;
+    const X = (x, z) => W / 2 + ((x - cx) * cs - (z - cz) * sn) * k, Y = (x, z) => Hh / 2 + ((x - cx) * sn + (z - cz) * cs) * k;
+    c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = "#56705f"; c.fillRect(0, 0, W, Hh);
+    const rl = reliefFor(world, areas[this.area]);
+    c.save(); c.translate(W / 2, Hh / 2); c.rotate(th); c.scale(k, k); c.translate(-cx, -cz);
+    c.imageSmoothingEnabled = true; c.imageSmoothingQuality = "high"; c.drawImage(rl.cv, rl.ax, rl.az, rl.bx - rl.ax, rl.bz - rl.az); c.restore();
+    const path = (o) => { c.beginPath(); for (let i = 0; i < o.n; i++) { const x = o.pts[2 * i], z = o.pts[2 * i + 1]; c[i ? "lineTo" : "moveTo"](X(x, z), Y(x, z)); } };
+    c.lineCap = c.lineJoin = "round";
+    for (const pass of [0, 1]) for (const df of [0, 1, 2, 3]) for (const t of world.trails) {
+      if (t.diff !== df) continue;
+      path(t);
+      if (t.area) { if (pass) { c.closePath(); c.globalAlpha = 0.28; c.fillStyle = DCOL[df]; c.fill(); c.globalAlpha = 0.8; c.lineWidth = 1.5 * dpr; c.strokeStyle = DCOL[df]; c.setLineDash([5 * dpr, 4 * dpr]); c.stroke(); c.setLineDash([]); c.globalAlpha = 1; } continue; }
+      const lw = C.clamp(t.width * k * 0.5, 2.3 * dpr, 60 * dpr);
+      c.setLineDash(t.glade ? [Math.max(lw, 5 * dpr) * 1.5, Math.max(lw, 5 * dpr) * 1.3] : []);
+      if (!pass) { const done = ridden.has(t.idx); c.strokeStyle = done ? "#fbbf24" : "rgba(255,255,255,0.92)"; c.lineWidth = lw + (done ? 5 : 2.6) * dpr; } else { c.strokeStyle = DCOL[df]; c.lineWidth = lw; c.globalAlpha = t.glade ? 0.75 : 1; }
+      c.stroke(); c.globalAlpha = 1;
+    }
+    c.setLineDash([]);
+    for (const l of world.lifts) {
+      const sel = l.idx === opt.lift;
+      path(l);
+      if (sel) { c.strokeStyle = "rgba(251,191,36,0.95)"; c.lineWidth = 8 * dpr; c.stroke(); }
+      c.strokeStyle = sel ? "#7a1012" : "#c2181b"; c.lineWidth = (l.ridable ? 2.4 : 1.3) * dpr; c.stroke();
+      for (const e of [l.bottom, l.top]) { c.beginPath(); c.arc(X(e.x, e.z), Y(e.x, e.z), (l.ridable ? 4 : 2.2) * dpr, 0, 7); c.fillStyle = "#c2181b"; c.fill(); }
+      if (sel) { c.beginPath(); c.arc(X(l.top.x, l.top.z), Y(l.top.x, l.top.z), 9 * dpr, 0, 7); c.fillStyle = "#fbbf24"; c.fill(); c.lineWidth = 2.5 * dpr; c.strokeStyle = "#3b2a05"; c.stroke(); }
+    }
+    // names, laid along their trails; anything that would overlap waits for more zoom
+    const boxes = [[W - 76 * dpr, 0, W, 76 * dpr]], seen = new Map(), fs = (this.k > this.kFit * 2 ? 13.5 : 12) * dpr;
+    const place = (text, wx, wz, ang, fill, weight, diff) => {
+      const x = X(wx, wz), y = Y(wx, wz); if (x < -60 || y < -30 || x > W + 60 || y > Hh + 30) return false;
+      c.font = `${weight} ${fs}px "Segoe UI", system-ui, sans-serif`;
+      const sym = diff == null || this.k < this.kFit * 1.3 ? 0 : fs * (diff === 3 ? 1.7 : 1.15), tw = c.measureText(text).width + sym, hw = tw / 2 + 4 * dpr, hh = fs * 0.72;
+      const ex = Math.abs(Math.cos(ang)) * hw + Math.abs(Math.sin(ang)) * hh, ey = Math.abs(Math.sin(ang)) * hw + Math.abs(Math.cos(ang)) * hh, b = [x - ex, y - ey, x + ex, y + ey];
+      if (boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) return false;
+      const near = seen.get(text); if (near && near.some(q => Math.hypot(q[0] - x, q[1] - y) < 300 * dpr)) return false;
+      boxes.push(b); if (near) near.push([x, y]); else seen.set(text, [[x, y]]);
+      c.save(); c.translate(x, y); c.rotate(ang);
+      if (sym) SkiGfx.drawSymbol(c, diff, -tw / 2 + sym * 0.42, 0, fs * 0.42);
+      c.textAlign = "left"; c.textBaseline = "middle"; c.lineWidth = 3.4 * dpr; c.lineJoin = "round"; c.strokeStyle = "rgba(255,255,255,0.94)"; c.strokeText(text, -tw / 2 + sym, 0.5); c.fillStyle = fill; c.fillText(text, -tw / 2 + sym, 0.5);
+      c.restore(); return true;
+    };
+    if (opt.rider) {
+      const x = X(opt.rider.x, opt.rider.z), y = Y(opt.rider.x, opt.rider.z);
+      c.save(); c.translate(x, y); c.rotate(opt.rider.yaw + th); c.beginPath(); c.moveTo(0, -14 * dpr); c.lineTo(9 * dpr, 10 * dpr); c.lineTo(0, 4 * dpr); c.lineTo(-9 * dpr, 10 * dpr); c.closePath();
+      c.fillStyle = "#f59e0b"; c.fill(); c.lineWidth = 2.4 * dpr; c.strokeStyle = "#fff"; c.stroke(); c.restore(); boxes.push([x - 15 * dpr, y - 15 * dpr, x + 15 * dpr, y + 15 * dpr]);
+    }
+    const liftAng = (l) => upright(Math.atan2(l.top.z - l.bottom.z, l.top.x - l.bottom.x) + th);
+    if (opt.lift != null && opt.lift >= 0) { const l = world.lifts[opt.lift]; place(l.name, (l.bottom.x + l.top.x) / 2, (l.bottom.z + l.top.z) / 2, liftAng(l), "#7a1012", 800, null); }
+    for (const l of world.lifts) if (l.idx !== opt.lift && (l.ridable || this.k > this.kFit * 2.5)) place(l.name, (l.bottom.x + l.top.x) / 2, (l.bottom.z + l.top.z) / 2, liftAng(l), "#9a1418", 700, null);
+    for (const l of labels) { if (!l.first && l.len * k < 150 * dpr) continue; place(l.text, l.x, l.z, l.flat ? 0 : upright(l.ang + th), l.diff >= 2 ? "#0b0c0f" : l.diff ? "#123f95" : "#0d6b30", 700, l.diff); }
+    // compass: where north is on this map
+    c.save(); c.translate(W - 38 * dpr, 38 * dpr); c.beginPath(); c.arc(0, 0, 25 * dpr, 0, 7); c.fillStyle = "rgba(255,255,255,0.9)"; c.fill(); c.lineWidth = dpr; c.strokeStyle = "rgba(0,0,0,0.2)"; c.stroke();
+    c.rotate(th); c.beginPath(); c.moveTo(0, -19 * dpr); c.lineTo(6 * dpr, 2 * dpr); c.lineTo(-6 * dpr, 2 * dpr); c.closePath(); c.fillStyle = "#c2181b"; c.fill();
+    c.beginPath(); c.moveTo(0, 19 * dpr); c.lineTo(6 * dpr, 2 * dpr); c.lineTo(-6 * dpr, 2 * dpr); c.closePath(); c.fillStyle = "#8793a1"; c.fill();
+    c.fillStyle = "#fff"; c.font = `800 ${8 * dpr}px "Segoe UI", system-ui, sans-serif`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("N", 0, -5 * dpr); c.restore();
+    // scale bar
+    const ft = [250, 500, 1000, 2000, 5000].find(f => f / FT * k > 70 * dpr) || 5000, bw = ft / FT * k, bx0 = 16 * dpr, by0 = Hh - 18 * dpr;
+    c.fillStyle = "rgba(255,255,255,0.85)"; c.fillRect(bx0 - 6 * dpr, by0 - 20 * dpr, bw + 12 * dpr, 28 * dpr);
+    c.fillStyle = "#1b2430"; c.fillRect(bx0, by0, bw, 3 * dpr); c.fillRect(bx0, by0 - 5 * dpr, 2 * dpr, 8 * dpr); c.fillRect(bx0 + bw - 2 * dpr, by0 - 5 * dpr, 2 * dpr, 8 * dpr);
+    c.font = `700 ${11 * dpr}px "Segoe UI", system-ui, sans-serif`; c.textAlign = "left"; c.textBaseline = "alphabetic"; c.fillText(fmt(ft) + " ft", bx0 + 6 * dpr, by0 - 6 * dpr);
+  }
+}
+let areas = null, labels = [];
+// ---- who is riding: each of the family keeps a best run and a list of ridden trails on every mountain
+const RIDERS = ["Rider 1", "Rider 2", "Rider 3", "Rider 4"];
+let who = RIDERS.includes(storage.get("who")) ? storage.get("who") : RIDERS[0], score = null, ridden = new Set();
+const bestOf = (name) => parseInt(storage.get("best." + resortId + "." + name), 10) || 0;
+function loadRidden() { try { ridden = new Set(JSON.parse(storage.get("ridden." + resortId + "." + who)) || []); } catch (e) { ridden = new Set(); } }
+function riddenText() { return C.riddenNames(world, ridden).length + " of " + C.trailList(world).length + " trails ridden"; }
+// Keep this run's score if it is the rider's best here. A run handed to someone else (tapped on the
+// board) gives the first rider their old best back.
+function saveScore() {
+  if (!score || autoRide || !score.total) return;
+  const sv = score.saved;
+  if (sv && sv.who !== who) { storage.set("best." + resortId + "." + sv.who, sv.old); score.saved = null; }
+  const old = score.saved ? score.saved.old : bestOf(who);
+  if (score.total > old) { storage.set("best." + resortId + "." + who, score.total); score.saved = { who, old }; }
+}
+function setWho(name) {
+  if (!RIDERS.includes(name)) return;
+  who = name; storage.set("who", who); loadRidden(); saveScore(); segs(); drawBoard(); fillResorts();
+  $("#sc-who").textContent = who; $("#lifts-eyebrow").textContent = who + " is riding"; for (const k in maps) maps[k].invalidate();
+}
+function drawBoard() {                     // the family's best runs on this mountain, best first
+  if (!world) return;
+  const rows = RIDERS.map(n => ({ n, s: bestOf(n) })).sort((a, b) => b.s - a.s);
+  const html = (tap) => `<div class="bl">Best runs at ${world.name}${tap ? " · tap a name if this run was theirs" : ""}</div><div class="best">` + rows.map(r => `<div class="${r.n === who ? "me" : ""}"${tap ? ` data-who="${r.n}"` : ""}><small>${score && score.saved && score.saved.who === r.n ? "New best" : ""}</small><b>${r.n}</b><span>${r.s ? fmt(r.s) : "–"}</span></div>`).join("") + "</div>";
+  $("#bs-board").innerHTML = html(true); $("#pause-best").innerHTML = html(false);
+}
+function newScore() { score = C.createScore(); $("#pops").innerHTML = ""; $("#sc-who").textContent = who; }
+function drainScore() {                    // show what the run just earned, and tick off ridden trails
+  const sc = score; if (!sc) return;
+  for (const e of sc.events) {
+    if (e.trail != null && !ridden.has(e.trail)) {
+      const before = C.riddenNames(world, ridden).length; ridden.add(e.trail); storage.set("ridden." + resortId + "." + who, JSON.stringify(Array.from(ridden)));
+      if (C.riddenNames(world, ridden).length > before) toast(world.trails[e.trail].name + " ridden · " + riddenText(), 3600);
+    }
+    if (e.quiet) continue;
+    const el = document.createElement("div"), box = $("#pops"); el.className = "pop" + (e.lost ? " lost" : "");
+    if (!e.lost) { const b = document.createElement("b"); b.textContent = "+" + fmt(e.pts); el.appendChild(b); }
+    el.appendChild(document.createTextNode(e.label));
+    if (e.mult > 1) { const m = document.createElement("i"); m.textContent = "×" + e.mult; el.appendChild(m); }
+    while (box.children.length > 3) box.firstChild.remove();
+    box.appendChild(el); setTimeout(() => el.remove(), 2400);
+  }
+  sc.events.length = 0;
+  if (sc.shown !== sc.total) { sc.shown = sc.total; $("#sc-total").textContent = fmt(sc.total); }
+  if (sc.shownM !== sc.mult) { sc.shownM = sc.mult; $("#sc-mult").textContent = "×" + sc.mult; $("#sc-mult").classList.toggle("on", sc.mult > 1); }
+}
+const maps = {
+  lifts: new MapView($("#map-lifts"), (x, z, k) => {           // tap a lift on the map to choose it
+    let best = -1, bd = 26 / k;
+    for (const l of world.lifts) if (l.ridable) for (let i = 1; i < l.n; i++) { const d = dist2seg(x, z, l.pts[2 * i - 2], l.pts[2 * i - 1], l.pts[2 * i], l.pts[2 * i + 1]); if (d < bd) { bd = d; best = l.idx; } }
+    if (best >= 0) pickLift(best, true);
+  }),
+  pause: new MapView($("#map-pause")),
+};
+// which mountain a map shows: its tabs (only when the resort has more than one) and the menu's title
+function showArea(name, i) {
+  const mv = maps[name]; if (i != null) mv.setArea(i);
+  document.querySelectorAll(`[data-map=${name}] .areas button`).forEach(b => b.classList.toggle("sel", +b.dataset.area === mv.area));
+}
+// The resort's own painted trail map, where there is one: it stands in for the drawn map on the mountain
+// screen, with the game's lifts traced over it (in the picture's own pixels) to tap and to highlight.
+// "under" names lifts whose label goes below the line, where two lines run side by side.
+const ART = {};
+let artOn = storage.get("art") !== "0";
+function drawArt() {
+  const a = ART[resortId], on = !!a && artOn, el = $("#art");
+  $("#b-art").style.display = a ? "block" : "none"; $("#b-art").textContent = on ? "Drawn map" : "Resort map";
+  el.classList.toggle("show", on); document.querySelector("[data-map=lifts] .zoom").style.display = on ? "none" : ""; { const ar = document.querySelector("[data-map=lifts] .areas"); if (ar) ar.style.display = on ? "none" : ""; }
+  if (!on) return;
+  if (el.firstChild.getAttribute("src") !== a.src) el.firstChild.src = a.src;
+  el.lastChild.setAttribute("viewBox", "0 0 " + a.w + " " + a.h);
+  el.lastChild.innerHTML = world.lifts.filter(l => a.lifts[l.name]).map(l => {
+    // base to top; more than two points is a line with bends in it (drawn as a polyline, labelled on its middle leg)
+    const q = a.lifts[l.name], n = q.length / 2, m = Math.max(0, (n >> 1) - 1) * 2, x1 = q[q.length - 2], y1 = q[q.length - 1];
+    const ln = `points="${q.join(" ")}"`, ang = upright(Math.atan2(q[m + 3] - q[m + 1], q[m + 2] - q[m])) * 180 / Math.PI, mx = (q[m] + q[m + 2]) / 2, my = (q[m + 1] + q[m + 3]) / 2;
+    return `<g class="alift${l.idx === liftSel ? " sel" : ""}" data-lift="${l.idx}"><polyline class="glow" ${ln}/><polyline class="core" ${ln}/><circle class="top" cx="${x1}" cy="${y1}" r="8"/><text transform="translate(${mx} ${my}) rotate(${ang.toFixed(1)}) translate(0 ${a.under && a.under.includes(l.name) ? 24 : -12})">${l.name}</text><polyline class="hit" ${ln}/></g>`;
+  }).join("");
+}
+function pickLift(i, scroll) {
+  document.querySelectorAll("#art .alift").forEach(el => el.classList.toggle("sel", +el.dataset.lift === i));
+  liftSel = i; maps.lifts.opt.lift = i;
+  const l = world.lifts[i]; if (!l.crosses && l.map !== maps.lifts.area) showArea("lifts", l.map); else maps.lifts.invalidate();
+  document.querySelectorAll(".lift").forEach(el => { const on = +el.dataset.lift === i; el.classList.toggle("sel", on); if (on && scroll) el.scrollIntoView({ block: "nearest" }); });
+}
+const miniCv = $("#mini-cv"), miniC = miniCv.getContext("2d");
+function drawMini() {
+  const m = miniData, c = miniC, w = miniCv.width, zoom = 0.62;
+  c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = "#566a60"; c.fillRect(0, 0, w, w);
+  c.translate(w / 2, w * 0.62); c.rotate(-rider.yaw); c.scale(zoom, zoom); c.translate(-(rider.x - m.ax) * m.MS, -(rider.z - m.az) * m.MS);
+  c.drawImage(m.mini, 0, 0);
+  c.setTransform(1, 0, 0, 1, 0, 0); c.translate(w / 2, w * 0.62);
+  c.beginPath(); c.moveTo(0, -17); c.lineTo(11, 12); c.lineTo(0, 5); c.lineTo(-11, 12); c.closePath(); c.fillStyle = "#f59e0b"; c.fill(); c.lineWidth = 3; c.strokeStyle = "#fff"; c.stroke();
+}
+
+// ------------------------------------------------------------------ loading a resort
+async function loadResort(id) {
+  loading = true; $("#load-text").textContent = "Loading " + RESORTS.find(r => r.id === id).name + "…"; $("#load").classList.add("show");
+  await new Promise(r => setTimeout(r, 60));
+  const data = await (await fetch("ski/data/" + id + ".json")).json();
+  world = C.createWorld(data); resortId = id; storage.set("resort", id);
+  await new Promise(r => setTimeout(r, 0));
+  miniData = buildMini(world); areas = buildAreas(world); labels = buildLabels(world); loadRidden(); score = null;
+  gfx.setWorld(world, { kit, condition: cond });
+  crowd = C.createCrowd(world, CROWD, 1 + Math.floor(Math.random() * 1e6)); gfx.crowd = crowd;
+  const top = world.lifts.filter(l => l.ridable).sort((a, b) => b.top.y - a.top.y)[0];
+  liftSel = top ? top.idx : -1; lastLift = -1;
+  fillLifts(); fillResorts(); attract();
+  document.querySelectorAll(".areas").forEach(el => { el.innerHTML = areas.length > 1 ? areas.map((a, i) => `<button data-area="${i}">${a.name}</button>`).join("") : ""; });
+  for (const k in maps) { maps[k].k = 0; maps[k].opt = {}; maps[k].area = 0; showArea(k); }
+  maps.lifts.opt.lift = liftSel; if (top && !top.crosses) maps.lifts.area = top.map; showArea("lifts");
+  if (state === "lifts") requestAnimationFrame(() => { maps.lifts.fit(); maps.lifts.invalidate(); });
+  drawBoard(); drawArt(); $("#base-cabin").textContent = world.shop.name;
+  loading = false; $("#load").classList.remove("show");
+}
+function ridable() { return world.lifts.filter(l => l.ridable).sort((a, b) => b.top.y - a.top.y); }
+function attract() {                      // the menus' backdrop: an autopilot run from a random lift
+  const ls = ridable(), l = ls[Math.floor(Math.random() * Math.min(ls.length, 6))];
+  rider = C.createRider(world, kit, C.dropIn(world, l)); rider.iceScale = ICE[cond]; ap = { seed: Math.floor(Math.random() * 99) }; attractT = 0; stuckT = 0;
+  gfx.setWaffle(null); if (gfx.clearTracks) gfx.clearTracks(); score = null;
+}
+function fillResorts() {                   // the mountains to pick from, and the chosen one's numbers
+  $("#resorts").innerHTML = RESORTS.map(r => `<div class="resort${r.id === resortId ? " sel" : ""}" data-resort="${r.id}"><div class="nm">${r.name}</div><div class="rg">${r.region}</div></div>`).join("");
+  if (!world) return;
+  const s = world.stats, best = bestOf(who);
+  $("#resort-info").innerHTML = `<b>${fmt(s.vertical * FT)} ft</b> vertical · <b>${s.trails}</b> trails · <b>${s.lifts}</b> lifts · summit <b>${fmt(s.summit * FT)} ft</b><br><span class="mix">${s.byDiff.map((n, d) => n ? `<span>${symHTML(d, 14)} ${n}</span>` : "").join("")}</span><br>${who}: <b>${riddenText()}</b>${best ? ` · best run <b>${fmt(best)}</b>` : ""}`;
+}
+function fillLifts() {
+  $("#pause-eyebrow").textContent = world.name; $("#lifts-eyebrow").textContent = who + " is riding";
+  const best = parseFloat(storage.get("top." + resortId));
+  $("#legend").innerHTML = $("#legend2").innerHTML = ["Easiest", "More difficult", "Most difficult", "Experts only"].map((t, d) => `<span>${symHTML(d, 15)} ${t}</span>`).join("") + `<span><i style="display:inline-block;width:20px;height:5px;border-radius:3px;background:#2f6fe0;box-shadow:0 0 0 2.5px #fbbf24;vertical-align:middle;margin-right:5px"></i>Ridden</span>` + (isFinite(best) ? `<span>Your top speed here: <b style="color:#fff">${Math.round(best * MPH)} mph</b></span>` : "");
+  const row = (l) => `<div class="lift${l.idx === liftSel ? " sel" : ""}" data-lift="${l.idx}"><div class="nm">${l.name}</div><div class="dt">Top ${fmt((l.top.y + world.hMin) * FT)} ft · ${fmt(l.vertical * FT)} ft vertical</div></div>`;
+  $("#lifts").innerHTML = areas.length > 1 ? areas.map((a, i) => `<div class="label ahead">${a.name}</div>` + ridable().filter(l => l.map === i).map(row).join("")).join("") : ridable().map(row).join("");
+}
+// The design picker: the chosen board (or skis) drawn large, and a row of the others to tap.
+function drawGear() {
+  const d = SkiGear.byId(design[kit]), dpr = Math.min(2, window.devicePixelRatio || 1), big = $("#gear-big");
+  $("#gear-name").textContent = d.name; $("#gear-note").textContent = d.note;
+  if (!$("#chips").children.length) $("#chips").innerHTML = SkiGear.DESIGNS.map(o => `<div class="chip" data-design="${o.id}" title="${o.name}"><canvas width="168" height="56"></canvas></div>`).join("");
+  document.querySelectorAll("#chips .chip").forEach(el => { el.classList.toggle("sel", el.dataset.design === d.id); SkiGear.thumb(el.firstChild, el.dataset.design, kit, 5); });
+  const r = big.getBoundingClientRect(); if (r.width > 10) { big.width = Math.round(r.width * dpr); big.height = Math.round(r.height * dpr); SkiGear.thumb(big, d.id, kit); }
+  if (gfx) gfx.setDesign(kit, d.id);
+}
+function segs() {
+  if (!$("#seg-who").children.length) $("#seg-who").innerHTML = RIDERS.map(n => `<button data-who="${n}">${n}</button>`).join("");
+  document.querySelectorAll("#seg-who button").forEach(b => b.classList.toggle("sel", b.dataset.who === who));
+  document.querySelectorAll("#seg-kit button").forEach(b => b.classList.toggle("sel", b.dataset.kit === kit));
+  document.querySelectorAll("#seg-cond button").forEach(b => b.classList.toggle("sel", b.dataset.cond === cond));
+  drawGear();
+}
+
+// ------------------------------------------------------------------ screens and runs
+function show(s) {
+  state = s;
+  for (const id of ["menu", "lifts", "pause"]) $("#s-" + id).classList.toggle("show", (s === "paused" ? "pause" : s) === id);
+  $("#hud").classList.toggle("show", s === "ride"); $("#hud").classList.toggle("lift", s === "ride" && !!(rider && rider.lift));
+  if (s !== "ride" && audio) audio.quiet();
+  if (s === "menu" || s === "lifts") endVisit();
+  if (s === "menu") requestAnimationFrame(drawGear);
+  if (s === "lifts") fillResorts();
+  if (s === "lifts") { maps.lifts.opt.lift = liftSel; requestAnimationFrame(() => { if (!maps.lifts.k) maps.lifts.fit(); maps.lifts.invalidate(); }); }
+  if (s === "paused") {
+    const t = rider.trail >= 0 ? world.trails[rider.trail] : null;
+    $("#pause-where").innerHTML = (t && t.name ? `You are on <b style="color:#fff">${t.name}</b> (${C.DIFF_NAME[t.diff].toLowerCase()}).` : "You are off the marked trails.") + `<br>Elevation ${fmt((rider.y + world.hMin) * FT)} ft, ${fmt(rider.stats.vert * FT)} ft descended this run.` + (score ? `<br>Score this run: <b style="color:#fff">${fmt(score.total)}</b>.` : "") + `<br>${who}: ${riddenText()}.`;
+    drawBoard();
+    maps.pause.opt = { rider, lift: lastLift };
+    const wc = rider.lift || visit ? null : nearestCabin();      // the nearest Waffle Hut, and how far
+    $("#pause-cabin-row").style.display = wc ? "" : "none";
+    if (wc) { const d = Math.hypot(wc.x - rider.x, wc.z - rider.z) * FT; $("#pause-cabin").textContent = "Go to the " + world.shop.name + " · " + (d < 1000 ? fmt(Math.round(d / 10) * 10) + " ft" : (d / 5280).toFixed(1) + " mi"); }
+    let at = 0, bd = Infinity;               // the mountain the rider is on
+    areas.forEach((a, i) => { const d = Math.hypot(Math.max(a.x0 - rider.x, 0, rider.x - a.x1), Math.max(a.z0 - rider.z, 0, rider.z - a.z1)); if (d < bd) { bd = d; at = i; } });
+    requestAnimationFrame(() => { showArea("pause", at); maps.pause.center(rider.x, rider.z, maps.pause.kFit * 1.8); });
+  }
+}
+function saveRecords() {
+  if (!rider || state === "menu" || autoRide) return;
+  const s = rider.stats;
+  if (s.top > (parseFloat(storage.get("top." + resortId)) || 0)) storage.set("top." + resortId, s.top.toFixed(2));
+  if (s.vert > (parseFloat(storage.get("vert." + resortId)) || 0)) storage.set("vert." + resortId, s.vert.toFixed(0));
+  saveScore();
+}
+// Start a run from a lift's top. With `arrive` the rider comes in on the chair for the last few
+// seconds and slides off; otherwise they are simply standing there.
+function dropIn(liftIdx, arrive) {
+  const l = world.lifts[liftIdx]; lastLift = liftIdx;
+  endDrive(); rider = C.createRider(world, kit, C.dropIn(world, l)); rider.iceScale = ICE[cond]; ap = {}; newScore();
+  endVisit(); inp.lean = inp.brake = inp.tuck = 0; baseShown = false; $("#base").classList.remove("show"); gfx.setWaffle(null); waffleT = 0; served = 0; drawPocket();
+  if (arrive && !autoRide && !C.SURFACE.has(l.type) && Q.get("lifts") !== "0") rider.lift = C.startLift(world, l, time, null);
+  gfx.setKit(kit); show("ride");
+  if (!rider.lift) firstHint();
+}
+function firstHint() { if (!storage.get("hinted") || Q.get("hint") === "1") { toast(HINT, 7000); storage.set("hinted", "1"); } }
+// Ride a chairlift from where the rider stands at its base.
+function boardLift(liftIdx) {
+  const l = world.lifts[liftIdx]; lastLift = liftIdx; saveRecords();
+  endDrive(); endVisit(); baseShown = false; $("#base").classList.remove("show"); gfx.setWaffle(null); waffleT = 0;
+  if (C.SURFACE.has(l.type) || Q.get("lifts") === "0") { audio.chime(); fadeThen(() => dropIn(liftIdx)); return; }
+  inp.lean = inp.brake = inp.tuck = 0; rider.vx = rider.vy = rider.vz = 0; rider.speed = 0; rider.spray = 0;
+  rider.lift = C.startLift(world, l, time, { x: rider.x, z: rider.z, yaw: rider.yaw }); setFast(false);
+  show("ride"); toast("Riding the " + l.name + " all the way up. Drag to look around.", 5000);
+}
+// From the lift picker: start at the lift's base, in the line, and ride the whole way up.
+function rideUp(liftIdx) {
+  const l = world.lifts[liftIdx]; dropIn(liftIdx);
+  if (C.SURFACE.has(l.type) || Q.get("lifts") === "0") return;
+  const P = world.liftLine(l).pts[0], x = P.x - P.dx * 9, z = P.z - P.dz * 9;
+  rider.x = x; rider.z = z; rider.y = world.height(x, z); rider.yaw = Math.atan2(P.dx, -P.dz);
+  boardLift(liftIdx);
+}
+let liftFast = false, slowMo = 1;
+function setFast(on) { liftFast = !!on; $("#b-ff").classList.toggle("on", liftFast); $("#b-ff").textContent = liftFast ? "Normal speed" : "Faster ››"; }
+function endLift() {                       // off the chair at the top: a fresh run
+  const d = rider.lift.drop;
+  rider = C.createRider(world, kit, d); rider.iceScale = ICE[cond]; rider.vx = Math.sin(d.yaw) * 3.2; rider.vz = -Math.cos(d.yaw) * 3.2;
+  inp.lean = inp.brake = inp.tuck = 0; ap = {}; served = 0; setFast(false); newScore(); show("ride"); firstHint(); drawPocket();
+}
+// The snowcat. Near a parked one (and not flying past it) the rider can leave their skis and climb in:
+// hold to drive, drag sideways to steer, drag down to back up. Driving it up the hill scores.
+let driving = null;
+function catNear() { return !rider || driving || visit || rider.lift || rider.crash || rider.air || rider.speed > 14 || autoRide || state !== "ride" ? null : C.nearCat(world, rider.x, rider.z); }
+function hopIn(p) {
+  p = p || catNear(); if (!p || driving) return;
+  saveRecords(); if (!score) newScore();
+  driving = C.createCat(world, p); gfx.cat = driving;
+  rider.vx = rider.vy = rider.vz = 0; rider.speed = 0; rider.spray = 0; inp.lean = inp.brake = inp.tuck = inp.up = 0; prim = null; held = 0;
+  baseShown = false; $("#base").classList.remove("show"); $("#hud").classList.remove("nearcat"); $("#hud").classList.add("cat"); hudTrail = -3; audio.clunk();
+  toast("Skis off, you're driving. Hold to go, drag sideways to steer, drag down to back up. Climb for points.", 7000);
+}
+function hopOut() {
+  if (!driving) return;
+  const c = driving, x = c.x - Math.cos(c.yaw) * 6, z = c.z - Math.sin(c.yaw) * 6;
+  rider.x = x; rider.z = z; rider.y = world.height(x, z); rider.yaw = c.yaw; rider.vx = rider.vy = rider.vz = 0; rider.speed = 0; rider.air = false; rider.crash = null;
+  endDrive(); saveRecords();
+}
+function endDrive() { if (driving) { gfx.seatCat(driving.prop); driving = null; gfx.cat = null; hudTrail = -3; } $("#hud").classList.remove("cat"); }
+function fadeThen(fn) { $("#fade").classList.add("show"); setTimeout(() => { fn(); setTimeout(() => $("#fade").classList.remove("show"), 120); }, 460); }
+
+const TAPS = {
+  games() {},
+  quit() { saveRecords(); show("menu"); attract(); },
+  menu() { saveRecords(); show("menu"); if (state === "menu") attract(); },
+  lifts() { if (loading) return; saveRecords(); fillLifts(); show("lifts"); },
+  drop() { if (liftSel < 0) return; audio.start(); fadeThen(() => dropIn(liftSel, true)); },
+  rideup() { if (liftSel < 0) return; audio.start(); fadeThen(() => rideUp(liftSel)); },
+  skip() { if (rider && rider.lift) fadeThen(() => { if (rider.lift) endLift(); }); },
+  art() { artOn = !artOn; storage.set("art", artOn ? "1" : "0"); drawArt(); if (!artOn) requestAnimationFrame(() => { maps.lifts.fit(); maps.lifts.invalidate(); }); },
+  ff() { if (rider && rider.lift) setFast(!liftFast); },
+  gocabin() {                              // from the pause screen: straight to the nearest cabin's window
+    if (state !== "paused" || rider.lift) return;
+    const p = nearestCabin(); show("ride"); last = performance.now(); if (!p || visit) return;
+    fadeThen(() => { if (state !== "ride" || rider.lift) return; rider.crash = null; rider.air = false; enterCabin(p, true); });
+  },
+  choc() { orderWaffle("chocolate"); }, maple() { orderWaffle("maple"); }, eat0() { eatWaffle(0); }, eat1() { eatWaffle(1); },
+  pause() { if (state === "ride") show("paused"); },
+  resume() { show("ride"); last = performance.now(); },
+  mute() { audio.setMuted(!audio.muted); storage.set("muted", audio.muted ? "1" : "0"); $("#b-mute").textContent = audio.muted ? "🔇" : "🔊"; },
+  ride() { boardLift(rider.atLift >= 0 ? rider.atLift : lastLift); },
+  cabin() { const p = nearestCabin(); if (p && !visit) fadeThen(() => enterCabin(p, true)); },
+  leave() { if (visit && !visit.leaving) { visit.leaving = true; fadeThen(leaveCabin); } },
+  hopin() { const p = catNear(); if (p) fadeThen(() => hopIn(p)); },
+  hopout() { if (driving) fadeThen(hopOut); },
+};
+let tapAt = null;
+document.addEventListener("pointerdown", (e) => { tapAt = { x: e.clientX, y: e.clientY }; }, true);
+document.addEventListener("pointerup", (e) => {
+  if (tapAt && e.isTrusted && Math.hypot(e.clientX - tapAt.x, e.clientY - tapAt.y) > 12) return;
+  const t = e.target.closest("[data-tap],[data-resort],[data-kit],[data-cond],[data-lift],[data-zoom],[data-area],[data-design],[data-who]"); if (!t) return;
+  e.preventDefault();
+  if (t.dataset.area) { showArea(t.closest("[data-map]").dataset.map, +t.dataset.area); return; }
+  if (t.dataset.zoom) { const mv = maps[t.closest("[data-map]").dataset.map]; if (t.dataset.zoom === "fit") mv.fit(); else mv.zoomAt(t.dataset.zoom === "in" ? 1.5 : 1 / 1.5); }
+  else if (t.dataset.tap) TAPS[t.dataset.tap]();
+  else if (t.dataset.resort) { if (t.dataset.resort !== resortId && !loading) loadResort(t.dataset.resort); }
+  else if (t.dataset.who) setWho(t.dataset.who);
+  else if (t.dataset.design) { design[kit] = t.dataset.design; storage.set("design." + kit, design[kit]); drawGear(); }
+  else if (t.dataset.kit) { kit = t.dataset.kit; storage.set("kit", kit); segs(); gfx.setKit(kit); rider.kit = kit; }
+  else if (t.dataset.cond) { cond = t.dataset.cond; storage.set("cond", cond); segs(); gfx.setCondition(cond); rider.iceScale = ICE[cond]; }
+  else if (t.dataset.lift) pickLift(+t.dataset.lift, !!t.closest("#art"));
+});
+document.addEventListener("click", (e) => { if (e.target.closest("a[data-tap]")) e.preventDefault(); });
+
+// ------------------------------------------------------------------ touch: drag to lean, down to brake, second finger tucks
+const touch = $("#touch"), ring = $("#ring");
+let prim = null, ox = 0, oy = 0; const extra = new Set();
+const range = () => C.clamp(innerWidth * 0.13, 105, 230);
+touch.addEventListener("pointerdown", (e) => {
+  if (state !== "ride") return;
+  touch.setPointerCapture(e.pointerId);
+  if (prim == null) { prim = e.pointerId; ox = e.clientX; oy = e.clientY; held = 1; ringAt(e.clientX); $("#hint").classList.remove("show"); }
+  else { extra.add(e.pointerId); inp.tuck = 1; }
+});
+touch.addEventListener("pointermove", (e) => {
+  if (e.pointerId !== prim) return;
+  const R = range(); let dx = e.clientX - ox;
+  if (dx > R) { ox = e.clientX - R; dx = R; } else if (dx < -R) { ox = e.clientX + R; dx = -R; }
+  const l = dx / R; inp.lean = Math.sign(l) * Math.pow(Math.abs(l), 1.2);
+  const dy = e.clientY - oy, flying = rider && rider.air && rider.airT > 0.2;
+  if (dy < 0 && !flying) oy = e.clientY;
+  inp.up = flying ? C.clamp((-dy - R * 0.25) / (R * 0.7), 0, 1) : 0;
+  inp.brake = C.clamp((dy - R * 0.4) / (R * 0.9), 0, 1);
+  ringAt(e.clientX);
+});
+const lift = (e) => {
+  if (e.pointerId === prim) { prim = null; inp.lean = 0; inp.brake = 0; inp.up = 0; held = 0; ring.style.opacity = 0; }
+  else { extra.delete(e.pointerId); if (!extra.size) inp.tuck = 0; }
+};
+touch.addEventListener("pointerup", lift); touch.addEventListener("pointercancel", lift);
+function ringAt(x) { const R = range(); ring.style.opacity = 1; ring.style.width = 2 * R + "px"; ring.style.transform = `translate(${ox - R}px, ${oy - 3}px)`; ring.firstElementChild.nextElementSibling.style.transform = `translateX(${C.clamp(x - ox, -R, R)}px)`; }
+const keys = {};
+addEventListener("keydown", (e) => { keys[e.key] = 1; if (e.key === "Escape" || e.key === "p") { if (state === "ride") show("paused"); else if (state === "paused") TAPS.resume(); } });
+addEventListener("keyup", (e) => { keys[e.key] = 0; });
+function keyInput() {
+  if (prim != null) return;
+  const l = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
+  if (l || keys.ArrowDown || keys.ArrowUp || keys[" "] || inp.fromKeys) { inp.lean = l; inp.brake = keys.ArrowDown ? 1 : 0; inp.tuck = keys.ArrowUp || keys[" "] ? 1 : 0; inp.up = keys.w ? 1 : 0; inp.fromKeys = !!(l || keys.ArrowDown || keys.ArrowUp || keys[" "]); }
+}
+
+// ------------------------------------------------------------------ HUD
+const tagEls = []; for (let i = 0; i < 6; i++) { const d = document.createElement("div"); d.className = "tag"; $("#tags").appendChild(d); tagEls.push({ el: d, sign: -1 }); }
+const P2 = { x: 0, y: 0 };
+let hudTrail = -3, trailT = 0, hudN = 0, toastT = 0, waffleT = 0, waffleKind = null;
+let trickHinted = false;                  // the tricks hint has been shown this visit to the page
+let visit = null, cabinCool = false;      // at the Waffle Hut's window; and just left it, so not walked straight back
+const PARK = '<svg class="sym" width="20" height="20" viewBox="0 0 24 24"><path d="M2 20 L14 20 L14 8 Q8 16 2 20 Z" fill="#f26a1b" stroke="#fff" stroke-width="1.6"/><circle cx="18" cy="6" r="3" fill="#fff"/></svg>';
+const WAFFLE = '<svg class="sym" width="20" height="20" viewBox="0 0 24 24"><rect x="2.5" y="2.5" width="19" height="19" rx="4" fill="#e8a33b" stroke="#8a5412" stroke-width="1.6"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18" stroke="#8a5412" stroke-width="1.6"/></svg>';
+const HELLO = ["Hi there! Welcome to the Waffle Hut. You looked great coming down that last pitch. What can I get you?", "Hey, good to see you! Cold one out there today. Can I wrap you up something for the hill?", "Welcome in! These just came off the iron and they smell amazing. Which one sounds good?", "Hi! So glad you stopped. Chocolate or maple today? You can't go wrong, I promise."];
+const THANKS = { chocolate: ["One chocolate drizzle, hot off the iron! Tuck it in your jacket, and eat it when you want to fly down the hill.", "Here you go, extra chocolate because you asked so nicely. Save it for a long straight and hold on!"], maple: ["One maple drizzle, coming right up! That's real maple. Eat it before a jump and you'll float for days.", "Here's your maple waffle, with a little extra drizzle. Have it at the top of the park. You'll see why!"] };
+const POWER = { chocolate: "Speed", maple: "Air" }, MAX_WAFFLES = 2;
+let pocket = [], served = 0;              // the waffles in the rider's jacket, and how many the cabin has handed over this run
+function drawPocket() {
+  document.querySelectorAll("#pw .slot").forEach((el, i) => { const k = pocket[i]; el.className = "slot glass " + (k || "empty"); el.innerHTML = k ? WAFFLE.replace('width="20" height="20"', 'width="38" height="38"') + "<span>" + POWER[k] + "</span>" : ""; });
+}
+// The Waffle Hut. A rider who comes near it slowly (or taps Waffle Hut at the lift) is walked up to
+// the window: the run pauses, the view glides in, and Maddie takes the order. "Back to the snow" sets
+// them down in front of the porch, facing the nearest lift.
+function nearestCabin() { let best = null, bd = Infinity; for (const p of world.props) if (p.kind === "waffle") { const d = Math.hypot(p.x - rider.x, p.z - rider.z); if (d < bd) { bd = d; best = p; } } return best; }
+function enterCabin(p, there) {
+  if (visit || !rider || rider.lift || rider.crash) return;
+  if (driving) hopOut();
+  visit = { prop: p, t: there ? C.CABIN.walk : 0, said: false, leaving: false }; gfx.visit = visit;
+  rider.vx = rider.vy = rider.vz = 0; rider.speed = 0; rider.spray = 0; inp.lean = inp.brake = inp.tuck = 0; prim = null;
+  baseShown = false; $("#base").classList.remove("show"); $("#hud").classList.add("cabin"); hudTrail = -3; audio.quiet();
+}
+function leaveCabin() {
+  if (!visit) return;
+  const p = visit.prop, fx = Math.sin(p.yaw), fz = Math.cos(p.yaw), x = p.x + fx * C.CABIN.out, z = p.z + fz * C.CABIN.out;
+  let l = null, bd = Infinity; for (const o of world.lifts) if (o.ridable) { const d = Math.hypot(o.bottom.x - x, o.bottom.z - z); if (d < bd) { bd = d; l = o; } }
+  rider.x = x; rider.z = z; rider.y = world.height(x, z); rider.yaw = l ? Math.atan2(l.bottom.x - x, -(l.bottom.z - z)) : p.yaw; rider.vx = rider.vy = rider.vz = 0; rider.speed = 0;
+  endVisit(); cabinCool = true;
+}
+function endVisit() { if (visit) { visit = null; if (gfx) gfx.visit = null; } $("#hud").classList.remove("cabin"); $("#waffle").classList.remove("show"); }
+function cabinSay() {                      // what she says, and whether there is anything left to order
+  const full = pocket.length >= MAX_WAFFLES, out = served >= MAX_WAFFLES;
+  $("#wf-row").style.display = full || out ? "none" : "";
+  if (out) return " That's your two for this run, sweetie. Come back after your next lift and I'll have more ready!";
+  if (full) return " Your pockets are full! Go enjoy those and come see me again.";
+  return "";
+}
+function orderWaffle(kind) {
+  if (pocket.length >= MAX_WAFFLES || served >= MAX_WAFFLES) return;
+  const n = (parseInt(storage.get("waffles"), 10) || 0) + 1; storage.set("waffles", n);
+  pocket.push(kind); served++; audio.chime(); drawPocket();
+  const line = THANKS[kind][n % 2]; $("#wf-say").textContent = line + (cabinSay() || " Want one more for the road?");
+}
+// Eat a waffle from the pocket, on the move: a few seconds in the hand, and its power starts at once.
+function eatWaffle(i) {
+  const kind = pocket[i]; if (!kind || state !== "ride" || rider.lift || rider.crash || visit) return;
+  pocket.splice(i, 1); drawPocket();
+  C.eatWaffle(rider, kind); waffleKind = kind; waffleT = 2.4; gfx.setWaffle(kind, 1); audio.chime();
+  toast(kind === "chocolate" ? "Chocolate rush! Point it downhill." : "Maple air! Find something to jump.", 2600);
+}
+const HINT = $("#hint").textContent;
+function toast(text, ms) { $("#hint").textContent = text; $("#hint").classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => $("#hint").classList.remove("show"), ms || 4500); }
+function hud(dt) {
+  const r = rider, s = r.stats;
+  if (visit) {                            // at the window: she greets you once the walk up is done
+    if (!visit.said && visit.t >= C.CABIN.walk * 0.8) { visit.said = true; const no = cabinSay(); $("#wf-say").textContent = no ? "Hi again!" + no : HELLO[Math.floor(Math.random() * HELLO.length)].replace("Waffle Hut", world.shop.name); $("#wf-who").textContent = world.shop.who + " · " + world.shop.name; $("#waffle").classList.add("show"); audio.chime(); }
+    return;
+  }
+  if (r.lift) {                           // on the chair: only the lift's name
+    if (hudTrail !== -9) { hudTrail = -9; $("#trail-sym").innerHTML = ""; $("#trail-name").textContent = world.lifts[r.lift.lift].name; $("#trail").style.opacity = 1; for (const t of tagEls) { t.sign = -1; t.el.style.opacity = 0; } hudN = 0; }
+    if ((hudN++ & 15) === 0) $("#trail-diff").textContent = "Chairlift" + (r.lift.left > 4 ? " · " + clock(r.lift.left) + " to the top" : "");
+    return;
+  }
+  drainScore();
+  if (driving) {                          // in the snowcat: its speed, the height, and the map
+    if (hudTrail !== -8) { hudTrail = -8; $("#trail-sym").innerHTML = ""; $("#trail-diff").textContent = "Snowcat · climb for points"; $("#trail-name").textContent = "Driving the groomer"; $("#trail").style.opacity = 1; for (const t of tagEls) { t.sign = -1; t.el.style.opacity = 0; } }
+    $("#spd").textContent = Math.round(r.speed * MPH);
+    if ((hudN++ & 7) === 0) { $("#st-elev").textContent = fmt((r.y + world.hMin) * FT); $("#st-time").textContent = clock(s.time); }
+    if ((hudN & 1) === 0) drawMini();
+    return;
+  }
+  if (r.landed && r.landed.t > 0.9 && !r.landed.trick && (parseInt(storage.get("trickHints"), 10) || 0) < 4 && !trickHinted) { trickHinted = true; storage.set("trickHints", (parseInt(storage.get("trickHints"), 10) || 0) + 1); r.landed = null; toast("Tricks: time slows in the air. Swipe sideways to spin, down for a backflip, up for a front flip; a second finger grabs. Let go and you finish the turn.", 7000); }
+  if (r.landed) { if (r.landed.t > 0.6) toast("Air: " + r.landed.t.toFixed(1) + " s, " + fmt(r.landed.d * FT) + " ft" + (r.landed.impact > 9 ? ". Heavy landing." : ""), 2600); r.landed = null; }
+  if (waffleT > 0) { waffleT -= dt; gfx.setWaffle(waffleT > 0 ? waffleKind : null, waffleT > 1.6 ? 1 : waffleT > 0.8 ? 0.65 : 0.35); }    // three quick bites
+  const b = r.boost; $("#boost").classList.toggle("show", !!b);
+  if (b) { $("#boost-name").textContent = C.BOOST[b.kind].name; $("#boost-bar").style.width = (100 * b.t / b.max).toFixed(1) + "%"; }
+  $("#spd").textContent = Math.round(r.speed * MPH);
+  if ((hudN++ & 7) === 0) {
+    $("#st-vert").textContent = fmt(s.vert * FT); $("#st-elev").textContent = fmt((r.y + world.hMin) * FT); $("#st-top").textContent = Math.round(s.top * MPH); $("#st-time").textContent = clock(s.time);
+  }
+  if ((hudN & 1) === 0) drawMini();
+  // the trail underfoot, once the rider has been on it for a moment
+  if (r.trail !== hudTrail) { trailT += dt; if (trailT > 0.5) { hudTrail = r.trail; trailT = 0; const t = r.trail >= 0 ? world.trails[r.trail] : null;
+    if (t && t.name) { $("#trail-sym").innerHTML = symHTML(t.diff, 30); $("#trail-diff").textContent = C.DIFF_NAME[t.diff] + (t.glade ? " · glades" : "") + (t.park ? " · terrain park" : "") + (t.mogul ? " · moguls" : ""); $("#trail-name").textContent = t.name; $("#trail").style.opacity = 1; }
+    else if (!t) { $("#trail-sym").innerHTML = ""; $("#trail-diff").textContent = "Off trail"; $("#trail-name").textContent = r.groom < 0.3 ? "In the trees" : "Connector"; $("#trail").style.opacity = 0.85; }
+    else $("#trail").style.opacity = 0; } } else trailT = 0;
+  // tags over the signs of trails ahead
+  const fx = Math.sin(r.yaw), fz = -Math.cos(r.yaw), cur = r.trail >= 0 ? world.trails[r.trail].name : null, want = [];
+  for (let i = 0; i < world.signs.length; i++) {
+    const g = world.signs[i], dx = g.x - r.x, dz = g.z - r.z, d = Math.hypot(dx, dz);
+    if (d < 14 || d > 380 || (dx * fx + dz * fz) / d < 0.35 || g.name === cur || g.y > r.y + 12) continue;
+    want.push([d, i]);
+  }
+  want.sort((a, b) => a[0] - b[0]); want.length = Math.min(want.length, tagEls.length);
+  for (const t of tagEls) if (t.sign >= 0 && !want.some(w => w[1] === t.sign)) { t.sign = -1; t.el.style.opacity = 0; }
+  const used = [];
+  for (const [d, i] of want) {
+    let t = tagEls.find(t => t.sign === i);
+    const g = world.signs[i];
+    if (!t) { t = tagEls.find(t => t.sign < 0); if (!t) continue; t.sign = i; t.el.innerHTML = (g.kind === "waffle" ? WAFFLE : g.kind === "park" ? PARK : symHTML(g.diff, 20)) + `<span>${g.name}</span><small></small>`; t.w = 0; }
+    const p = gfx.project(g.x, g.y + 4.6, g.z, P2);
+    if (!p || p.x < -100 || p.x > innerWidth + 100) { t.el.style.opacity = 0; continue; }
+    if (!t.w) t.w = t.el.offsetWidth;
+    let y = Math.max(96, p.y - 62);
+    for (const u of used) if (Math.abs(u[0] - p.x) < (u[2] + t.w) / 2 + 8 && Math.abs(u[1] - y) < 40) y = u[1] - 44;
+    used.push([p.x, y, t.w]);
+    t.el.lastElementChild.textContent = fmt(d * FT / 10) * 10 + " ft";
+    t.el.style.transform = `translate(${(p.x - t.w / 2).toFixed(1)}px, ${y.toFixed(1)}px)`;
+    t.el.style.opacity = C.clamp((380 - d) / 90, 0, 1) * C.clamp((d - 14) / 20, 0, 1);
+  }
+  $("#wipe").classList.toggle("show", !!r.crash && r.crash.t > 0.3 && r.crash.t < 2.1);
+  // near the Waffle Hut and going slowly: walk up to the window
+  if (!r.atWaffle) cabinCool = false;
+  else if (!cabinCool && state === "ride" && !autoRide && !r.crash && !r.air && r.speed < C.CABIN.slow) enterCabin(r.cabin);
+  // at a lift base: the run's numbers and a ride back up
+  const at = r.atLift >= 0 && s.vert > 25 && r.speed < 7;
+  if (at && !baseShown) {
+    const l = world.lifts[r.atLift]; baseShown = true; saveRecords();
+    $("#base-title").textContent = "Base of " + l.name; $("#base-ride").textContent = "▲ Ride " + l.name;
+    $("#bs-score").textContent = score ? fmt(score.total) : "0"; drawBoard();
+    $("#bs-vert").textContent = fmt(s.vert * FT) + " ft"; $("#bs-top").textContent = Math.round(s.top * MPH) + " mph"; $("#bs-time").textContent = clock(s.time); $("#bs-falls").textContent = s.falls;
+    $("#bs-via").textContent = s.trails.length ? "Via " + s.trails.filter((n, i, a) => a.indexOf(n) === i).slice(0, 9).join(" › ") : "";
+    $("#base-cat").style.display = catNear() ? "" : "none";
+    $("#base").classList.add("show");
+  } else if (baseShown && r.atLift < 0) { baseShown = false; $("#base").classList.remove("show"); }
+  $("#hud").classList.toggle("nearcat", !baseShown && !!catNear());
+}
+
+// ------------------------------------------------------------------ the loop
+function step(dt) {
+  const menu = state !== "ride";
+  if (visit) { visit.t += dt; if (crowd) C.stepCrowd(world, crowd, rider, dt); return; }
+  let i = inp;
+  if (menu || autoRide) { i = C.autopilot(world, rider, ap, dt); if (menu) i.brake = Math.max(i.brake, rider.speed > 12 ? 0.4 : 0); }
+  else keyInput();
+  if (rider.lift) {                        // on the chairlift: the ride moves the view; a drag looks around
+    const L = rider.lift, ph = L.phase;
+    C.stepLift(world, L, dt, time, inp.lean);
+    rider.x = L.cam.x; rider.z = L.cam.z; rider.y = L.cam.y - 1.65; rider.yaw = L.cam.yaw;
+    if (ph !== L.phase && (L.phase === "ride1" || L.phase === "off")) audio.clunk();
+    if (crowd) C.stepCrowd(world, crowd, rider, dt);
+    audio.update(4, 0, false, 1, 0);
+    if (L.done) endLift();
+    return;
+  }
+  if (driving && !menu) {                  // at the snowcat's controls
+    const c = driving, gas = inp.brake > 0.15 ? -inp.brake : prim != null || inp.tuck || inp.up ? 1 : 0;
+    C.stepCat(world, c, { lean: inp.lean, gas }, dt, score);
+    rider.x = c.x; rider.z = c.z; rider.y = c.y; rider.yaw = c.yaw; rider.speed = Math.abs(c.speed); rider.vx = rider.vy = rider.vz = 0;
+    if (crowd) C.stepCrowd(world, crowd, rider, dt);
+    audio.update(3 + Math.abs(c.speed) * 1.6, 0, false, 1, 0);
+    return;
+  }
+  if (!rider.air) inp.up = 0;
+  let ev = C.stepRider(world, rider, i, dt);
+  if (crowd && C.stepCrowd(world, crowd, rider, dt)) ev = "crash";
+  if (!menu && !autoRide && score) C.stepScore(world, rider, score, dt, crowd);
+  if (!menu) {
+    if (ev === "crash") audio.crash();
+    if (rider.impact > 3.5 && !step.landed) { audio.land(rider.impact); step.landed = true; } else if (rider.impact < 1) step.landed = false;
+    audio.update(rider.speed, rider.spray, !rider.air && !rider.crash, rider.groom, rider.ice);
+  } else {
+    attractT += dt; stuckT = rider.speed < 1.2 ? stuckT + dt : 0;
+    if (attractT > 150 || stuckT > 6 || rider.stats.falls > 1 || (rider.atLift >= 0 && rider.stats.vert > 60)) attract();
+  }
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (!world || loading || state === "paused" || document.hidden) { last = now; return; }
+  frameNo++;
+  if (state !== "ride" && (frameNo & 1)) return;           // menus draw at half rate
+  let dt = Math.min(0.05, (now - last) / 1000 || 0.016); last = now;
+  if (liftFast && state === "ride" && rider.lift) dt *= 4;       // "Faster" on the chair
+  // in the air, time runs slow, so there is room to swipe a trick; it eases back as the snow comes up
+  const slowTo = state === "ride" && !rider.lift && !visit && !autoRide && inp.tricks && C.trickAir(world, rider) ? C.TRICK.slow : 1;
+  slowMo += (slowTo - slowMo) * (1 - Math.exp(-dt * (slowTo < 1 ? 9 : 14))); dt *= slowMo; $("#hud").classList.toggle("slow", slowMo < 0.8);
+  time += dt;
+  step(dt);
+  gfx.menu = state !== "ride";
+  gfx.frame(rider, dt, time);
+  if (state === "ride") { $("#hud").classList.toggle("lift", !!rider.lift); hud(dt); }
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden && state === "ride") show("paused"); });
+addEventListener("resize", () => { gfx.resize(innerWidth, innerHeight); if (areas) for (const k in maps) maps[k].fit(); });
+
+// ------------------------------------------------------------------ boot, and hooks for the headless check
+(async function boot() {
+  try { gfx = SkiGfx.create($("#gl")); } catch (e) { $("#load-text").textContent = e.message; return; }
+  gfx.setDesign("board", design.board); gfx.setDesign("ski", design.ski);
+  if (Q.get("scale")) { gfx.autoScale = false; }
+  gfx.resize(innerWidth, innerHeight);
+  if (Q.get("scale")) gfx.setScale(parseFloat(Q.get("scale")));
+  audio = SkiAudio.create(storage.get("muted") === "1"); $("#b-mute").textContent = audio.muted ? "🔇" : "🔊";
+  segs(); fillResorts();
+  await loadResort(resortId);
+  if (autoRide) { const l = world.lifts.find(l => l.ridable && l.name === Q.get("lift")); dropIn(l ? l.idx : liftSel); }
+  if (Q.get("hud") === "0") $("#hud").style.display = "none";
+  requestAnimationFrame(frame);
+})();
+Object.defineProperty(window, "__ski", { get: () => ({ state, resort: resortId, kit, cond, loading, rider, world, trail: rider && rider.trail >= 0 && world.trails[rider.trail] ? world.trails[rider.trail].name : null, gfx: gfx && gfx.info() }) });
+window.__skiDebug = {
+  drop(name) { const l = world.lifts.find(l => l.ridable && (!name || l.name === name)); dropIn(l.idx); },
+  auto(on) { autoRide = !!on; },
+  sim(sec, auto) { const a = {}; for (let t = 0; t < sec; t += 1 / 60) C.stepRider(world, rider, auto === false ? inp : C.autopilot(world, rider, a, 1 / 60), 1 / 60); return rider.stats; },
+  get driving() { return driving; }, catNear: () => catNear(), hopIn: () => hopIn(), hopOut: () => hopOut(),
+  toCat(i) { const p = world.props.filter(o => o.kind === "cat")[i || 0]; __skiDebug.place(p.x + 12, p.z + 9, 0, 0); return p; },
+  drive(sec, lean, gas) { for (let t = 0; t < sec; t += 1 / 60) { C.stepCat(world, driving, { lean, gas }, 1 / 60, score); } rider.x = driving.x; rider.z = driving.z; rider.y = driving.y; return { x: driving.x, z: driving.z, y: driving.y, speed: driving.speed, blocked: driving.blocked }; },
+  place(x, z, yaw, speed) { rider.x = x; rider.z = z; rider.y = world.height(x, z); rider.yaw = yaw; rider.vx = Math.sin(yaw) * (speed || 0); rider.vz = -Math.cos(yaw) * (speed || 0); rider.vy = 0; rider.crash = null; },
+  input(o) { Object.assign(inp, o); prim = o.hold ? -1 : null; },
+  bestBoard() { saveScore(); drawBoard(); }, get score() { return score; }, get who() { return who; }, get ridden() { return ridden; }, best: (n) => bestOf(n),
+  get pocket() { return pocket; }, get visit() { return visit; }, cabin() { enterCabin(nearestCabin(), true); }, design(id) { design[kit] = SkiGear.byId(id).id; drawGear(); }, give(kind) { if (pocket.length < MAX_WAFFLES) pocket.push(kind); drawPocket(); }, eat: (i) => eatWaffle(i),
+  load: (id) => loadResort(id), show, get gfx() { return gfx; }, get crowd() { return crowd; },
+  board(name) { const l = world.lifts.find(l => l.ridable && (!name || l.name === name)); __skiDebug.place(l.bottom.x + 9, l.bottom.z + 4, 0, 0); boardLift(l.idx); },
+  rideUp(name) { const l = world.lifts.find(l => l.ridable && (!name || l.name === name)); rideUp(l.idx); }, get fast() { return liftFast; }, get slowMo() { return slowMo; },
+  liftFwd(sec) { for (let t = 0; t < sec && rider.lift; t += 1 / 30) { time += 1 / 30; step(1 / 30); } return rider.lift ? rider.lift.phase : "done"; },
+};
+</script>
+</body>
+</html>

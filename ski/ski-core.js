@@ -1,0 +1,995 @@
+// public/ski/ski-core.js — the ski game's world and physics, with no DOM and no three.js, so it
+// runs in Node for the unit tests (tools/ski-core.test.cjs) as well as in public/ski.html.
+//
+// A world is built from one baked resort file (tools/ski-bake.cjs):
+//   - a height function over the real elevation grid (bicubic), plus small rollers, powder lumps
+//     and moguls, shared by the picture and the physics;
+//   - rasters at 4 m: how groomed the snow is, how dense the trees are, where moguls are, and
+//     which trail is underfoot;
+//   - tree positions from an integer hash that the forest shader repeats exactly (ski-gfx.js);
+//   - lifts, trail signs, and the rider's physics and autopilot.
+// Coordinates: x east, z south, y up in metres above the file's lowest point (world.hMin).
+// See docs/superpowers/specs/2026-12-15-ski-game-design.md.
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.SkiCore = factory();
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+
+  const G = 9.81;
+  const MASK_CELL = 4;          // metres per raster cell
+  const TREE_CELL = 6;          // one candidate tree per 6 m square
+  const TREE_FILL = 0.82;       // share of forest squares that hold a tree
+  const WIDTH = [44, 38, 30, 24];                 // trail width by difficulty, metres
+  const DIFF_NAME = ["Green", "Blue", "Black", "Double black"];
+  const SURFACE = new Set(["t-bar", "j-bar", "platter", "drag_lift", "rope_tow"]);
+  const CHAIR_SPEED = 5;        // metres a second along the cable
+  const CABLE_HALF = 2.4;       // the up and down cables sit this far either side of the lift line
+  const STATION_H = 3.25, SEAT_DROP = 2.55, SEAT_EYE = 0.82, LOAD_S = 7;
+  const RIDABLE = new Set(["chair_lift", "gondola", "mixed_lift", "cable_car", "t-bar", "j-bar", "platter", "drag_lift", "rope_tow"]);
+
+  const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  const wrapPi = (a) => { a = (a + Math.PI) % (2 * Math.PI); if (a < 0) a += 2 * Math.PI; return a - Math.PI; };
+
+  // The forest shader computes this same hash with uint arithmetic; keep the two in step.
+  function hash2(i, j) {
+    let h = Math.imul(i, 0x27d4eb2d) ^ Math.imul(j, 0x165667b1);
+    h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+    h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
+    return (h ^ (h >>> 15)) >>> 0;
+  }
+  function vnoise(x, z) {
+    const i = Math.floor(x), j = Math.floor(z);
+    let u = x - i, v = z - j; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
+    const a = hash2(i, j) / 4294967295, b = hash2(i + 1, j) / 4294967295;
+    const c = hash2(i, j + 1) / 4294967295, d = hash2(i + 1, j + 1) / 4294967295;
+    return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+  }
+
+  function decodeHeights(b64, n) {
+    let bytes;
+    if (typeof Buffer !== "undefined") bytes = new Uint8Array(Buffer.from(b64, "base64"));
+    else { const s = atob(b64); bytes = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i); }
+    const H = new Float32Array(n);
+    for (let i = 0; i < n; i++) H[i] = (bytes[2 * i] | (bytes[2 * i + 1] << 8)) / 10;
+    return H;
+  }
+
+  function distSeg(px, pz, ax, az, bx, bz) {
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+    const t = l2 > 0 ? clamp(((px - ax) * dx + (pz - az) * dz) / l2, 0, 1) : 0;
+    return Math.hypot(px - ax - dx * t, pz - az - dz * t);
+  }
+
+  function createWorld(data) {
+    const { nx, nz, cell, x0, z0 } = data;
+    const H = decodeHeights(data.heights, nx * nz);
+    const x1 = x0 + (nx - 1) * cell, z1 = z0 + (nz - 1) * cell;
+    const w = { id: data.id, lat0: data.lat0, lon0: data.lon0, name: data.name, region: data.region, source: data.source, nx, nz, cell, x0, z0, x1, z1, hMin: data.hMin, treeline: data.treeline == null ? null : data.treeline - data.hMin, H };
+    w.shop = SHOPS[w.id] || SHOP;
+
+    // ---- heights
+    const cw = (t, o) => { const t2 = t * t, t3 = t2 * t; o[0] = -0.5 * t3 + t2 - 0.5 * t; o[1] = 1.5 * t3 - 2.5 * t2 + 1; o[2] = -1.5 * t3 + 2 * t2 + 0.5 * t; o[3] = 0.5 * t3 - 0.5 * t2; };
+    const wu = [0, 0, 0, 0], wv = [0, 0, 0, 0];
+    w.baseH = function (x, z) {            // Catmull-Rom over the elevation grid
+      const fx = clamp((x - x0) / cell, 1, nx - 2.001), fz = clamp((z - z0) / cell, 1, nz - 2.001);
+      const i = Math.floor(fx), j = Math.floor(fz);
+      cw(fx - i, wu); cw(fz - j, wv);
+      let s = 0;
+      for (let b = 0; b < 4; b++) { const o = (j - 1 + b) * nx + i - 1; s += wv[b] * (wu[0] * H[o] + wu[1] * H[o + 1] + wu[2] * H[o + 2] + wu[3] * H[o + 3]); }
+      return s;
+    };
+    w.farH = function (x, z) {             // exactly what the far mesh's triangles show
+      const fx = clamp((x - x0) / cell, 0, nx - 1.001), fz = clamp((z - z0) / cell, 0, nz - 1.001);
+      const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, o = j * nx + i;
+      const a = H[o], b = H[o + 1], c = H[o + nx], d = H[o + nx + 1];
+      return u + v <= 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
+    };
+
+    // ---- trails and lifts
+    w.trails = data.trails.map((t, idx) => {
+      const pts = Float32Array.from(t.p), n = pts.length / 2;
+      const glade = !!t.gl, area = !!t.a;
+      const width = glade ? 44 : t.n ? WIDTH[t.d] : Math.min(WIDTH[t.d], 26);
+      const cum = new Float32Array(n);
+      for (let k = 1; k < n; k++) cum[k] = cum[k - 1] + Math.hypot(pts[2 * k] - pts[2 * k - 2], pts[2 * k + 1] - pts[2 * k - 1]);
+      return { idx, name: t.n, diff: t.d, glade, area, mogul: !!t.mg || (t.d === 3 && !glade && !area), width, pts, n, cum, len: cum[n - 1] };
+    });
+    w.lifts = data.lifts.map((l, idx) => {
+      const pts = Float32Array.from(l.p), n = pts.length / 2;
+      const bx = pts[0], bz = pts[1], tx = pts[2 * n - 2], tz = pts[2 * n - 1];
+      let len = 0; for (let k = 1; k < n; k++) len += Math.hypot(pts[2 * k] - pts[2 * k - 2], pts[2 * k + 1] - pts[2 * k - 1]);
+      const by = w.baseH(bx, bz), ty = w.baseH(tx, tz);
+      return { idx, name: l.n, type: l.t, pts, n, len, bottom: { x: bx, z: bz, y: by }, top: { x: tx, z: tz, y: ty }, vertical: ty - by, ridable: RIDABLE.has(l.t) && ty - by >= (l.t === "chair_lift" ? 12 : 45) };      // a short chair still counts; a carpet or a beginners' tow does not
+    });
+
+    // ---- which trees grow where: bare hardwoods low on the Vermont mountains with spruce and fir
+    // above; at Breckenridge bare aspen at the bottom, then lodgepole pine and fir
+    {
+      const rb = w.lifts.filter(l => l.ridable), yb = rb.length ? Math.min(...rb.map(l => l.bottom.y)) : 0, yt = rb.length ? Math.max(...rb.map(l => l.top.y)) : 600;
+      w.forest = w.id === "breckenridge" ? { y0: yb, y1: yb + 260, f0: 0.42, f1: 0, pine: 0.6, bark: 1 } : { y0: yb + 30, y1: yb + 0.6 * (yt - yb), f0: 0.62, f1: 0.03, pine: 0, bark: 0 };
+    }
+    w.hardAt = (y) => lerp(w.forest.f0, w.forest.f1, smooth(w.forest.y0, w.forest.y1, y));
+
+    // ---- bases: where lift bottoms meet (or, failing that, the lowest lift). Each has a lodge and a
+    // waffle cabin on the downhill side, both solid.
+    w.props = [];
+    {
+      const rb = w.lifts.filter(l => l.ridable), used = new Set(), bases = [];
+      for (const l of rb) {
+        if (used.has(l)) continue;
+        const grp = rb.filter(o => !used.has(o) && Math.hypot(o.bottom.x - l.bottom.x, o.bottom.z - l.bottom.z) < 220);
+        if (grp.length < 2) continue;
+        grp.forEach(o => used.add(o));
+        bases.push({ x: grp.reduce((a, o) => a + o.bottom.x, 0) / grp.length, z: grp.reduce((a, o) => a + o.bottom.z, 0) / grp.length });
+      }
+      if (!bases.length && rb.length) { const l = rb.reduce((a, o) => o.bottom.y < a.bottom.y ? o : a); bases.push({ x: l.bottom.x, z: l.bottom.z }); }
+      for (const b of bases) {
+        let dx = w.baseH(b.x - 30, b.z) - w.baseH(b.x + 30, b.z), dz = w.baseH(b.x, b.z - 30) - w.baseH(b.x, b.z + 30);   // downhill
+        const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+        const yaw = Math.atan2(-dx, -dz);                                               // fronts face up the hill
+        w.props.push({ kind: "lodge", x: b.x + dx * 62, z: b.z + dz * 62, r: 13, yaw });
+        w.props.push({ kind: "waffle", x: b.x + dx * 40 - dz * 36, z: b.z + dz * 40 + dx * 36, r: 4.6, yaw });
+        w.props.push({ kind: "cat", x: b.x + dx * 58 + dz * 30, z: b.z + dz * 58 - dx * 30, r: 4, yaw: yaw + 0.7 });
+      }
+      // and one parked beside the top of the highest lift, to find on the way down
+      if (rb.length) { const l = rb.reduce((a, o) => o.top.y > a.top.y ? o : a), dx = l.top.x - l.bottom.x, dz = l.top.z - l.bottom.z, k = Math.hypot(dx, dz) || 1;
+        w.props.push({ kind: "cat", x: l.top.x + dz / k * 26 - dx / k * 16, z: l.top.z - dx / k * 26 - dz / k * 16, r: 4, yaw: Math.atan2(dx, dz) + 0.5 }); }
+    }
+
+    // ---- jumps: a terrain park line of kickers and rollers down one trail, and small side hits
+    // at the edges of the groomed blues and blacks. u runs downhill from the lip, v across.
+    w.jumps = [];
+    {
+      const tmp = { x: 0, z: 0, dx: 0, dz: 1 };
+      const okAt = (tr, s) => {
+        if (s < 60 || s > tr.len - 70) return false;
+        const a = pointAt(tr, s - 14, {}), b = pointAt(tr, s + 22, {}), c = pointAt(tr, s, tmp);
+        const slope = (w.baseH(a.x, a.z) - w.baseH(b.x, b.z)) / 36;
+        if (slope < 0.1 || slope > 0.36) return false;
+        const d1 = Math.atan2(c.x - a.x, c.z - a.z), d2 = Math.atan2(b.x - c.x, b.z - c.z);
+        if (Math.abs(wrapPi(d1 - d2)) > 0.3) return false;
+        for (const l of w.lifts) if (Math.hypot(l.bottom.x - c.x, l.bottom.z - c.z) < 90 || Math.hypot(l.top.x - c.x, l.top.z - c.z) < 70) return false;
+        for (const p of w.props) if (Math.hypot(p.x - c.x, p.z - c.z) < 60) return false;
+        return true;
+      };
+      const put = (tr, s, side, kind, h, len, wid) => {
+        const c = pointAt(tr, s, tmp), o = tr.width * side;
+        const j = { kind, x: c.x - c.dz * o, z: c.z + c.dx * o, dx: c.dx, dz: c.dz, h, len, wid, back: kind === "kicker" ? 2.2 + h : len, trail: tr.idx };
+        if (w.jumps.some(q => Math.hypot(q.x - j.x, q.z - j.z) < (kind === "roller" || q.kind === "roller" ? 9 : 26))) return;
+        w.jumps.push(j);
+      };
+      const cand = w.trails.filter(t => !t.area && !t.glade && !t.mogul && t.name);
+      let park = cand.find(t => /park|playground/i.test(t.name) && t.len > 250) || null;
+      if (!park) {
+        let best = 0;
+        for (const t of cand) {
+          if (t.diff > 1 || t.len < 420) continue;
+          let n = 0; for (let s = 70; s < t.len - 70; s += 75) if (okAt(t, s)) n++;
+          const sc = n * 10 + t.diff * 6 - Math.abs(t.len - 900) / 200;
+          if (n >= 4 && sc > best) { best = sc; park = t; }
+        }
+      }
+      if (park) {
+        park.park = true; w.park = park.idx;
+        const sizes = [1.0, 1.4, 1.8]; let n = 0;
+        for (let s = 70; s < park.len - 70; s += 75) {
+          if (!okAt(park, s)) continue;
+          const h = sizes[n++ % 3];
+          put(park, s, 0.17, "kicker", h, 6 + 3 * h, 8);
+          for (let k = 0; k < 3; k++) put(park, s - 18 + k * 13, -0.24, "roller", 0.6, 4.5, 7);
+        }
+      }
+      for (const t of cand) {
+        if (t === park || t.diff < 1 || t.diff > 2 || t.len < 320 || w.jumps.length > 150) continue;
+        for (let s = 170 + hash2(t.idx, 5) % 120; s < t.len - 90; s += 300) if (okAt(t, s)) put(t, s, (hash2(t.idx, s | 0) & 1 ? 1 : -1) * 0.3, "kicker", 0.75, 6, 7);
+      }
+      const JG = 32, jw = Math.floor((x1 - x0) / JG) + 1, jh = Math.floor((z1 - z0) / JG) + 1, grid = new Array(jw * jh).fill(null);
+      for (const j of w.jumps) {
+        const R = Math.max(j.len, j.back) + j.wid;
+        for (let b = Math.floor((j.z - R - z0) / JG); b <= Math.floor((j.z + R - z0) / JG); b++) for (let a = Math.floor((j.x - R - x0) / JG); a <= Math.floor((j.x + R - x0) / JG); a++) {
+          if (a < 0 || b < 0 || a >= jw || b >= jh) continue;
+          (grid[b * jw + a] || (grid[b * jw + a] = [])).push(j);
+        }
+      }
+      w.jumpH = function (x, z) {
+        const a = Math.floor((x - x0) / JG), b = Math.floor((z - z0) / JG);
+        if (a < 0 || b < 0 || a >= jw || b >= jh) return 0;
+        const list = grid[b * jw + a]; if (!list) return 0;
+        let h = 0;
+        for (const j of list) {
+          const px = x - j.x, pz = z - j.z, u = px * j.dx + pz * j.dz, v = Math.abs(px * j.dz - pz * j.dx);
+          if (v > j.wid / 2 || u < -j.len || u > j.back) continue;
+          const lat = 1 - smooth(j.wid / 2 - 1.6, j.wid / 2, v);
+          let pr;
+          if (j.kind === "roller") { const c = Math.cos(u / j.len * Math.PI / 2); pr = c * c; }
+          else if (u <= 0) pr = Math.pow((u + j.len) / j.len, 1.7);
+          else { const q = 1 - u / j.back; pr = q * q; }
+          h = Math.max(h, j.h * lat * pr);
+        }
+        return h;
+      };
+    }
+
+    // ---- rasters
+    const mx = Math.floor((x1 - x0) / MASK_CELL) + 1, mz = Math.floor((z1 - z0) / MASK_CELL) + 1;
+    const groom = new Uint8Array(mx * mz), trees = new Uint8Array(mx * mz).fill(255), bump = new Uint8Array(mx * mz), ice = new Uint8Array(mx * mz);
+    const T = new Int16Array(mx * mz).fill(-1), best = new Float32Array(mx * mz).fill(-99);
+    w.mx = mx; w.mz = mz; w.maskCell = MASK_CELL; w.groom = groom; w.trees = trees; w.bump = bump; w.T = T; w.ice = ice;
+    const cellRange = (lo, hi, o, n) => [clamp(Math.floor((lo - o) / MASK_CELL), 0, n - 1), clamp(Math.ceil((hi - o) / MASK_CELL), 0, n - 1)];
+    const paint = (c, tr, edge) => {
+      if (edge > -2 && edge > best[c]) { best[c] = edge; T[c] = tr.idx; }
+      if (!tr.glade) groom[c] = Math.max(groom[c], 255 * smooth(-3, 3, edge));
+      const clear = smooth(-4, 1, edge);
+      trees[c] = Math.min(trees[c], 255 * (1 - clear * (tr.glade ? 0.78 : 1)));
+      if (tr.mogul) bump[c] = Math.max(bump[c], 255 * smooth(0, 6, edge));
+    };
+    for (const tr of w.trails) {
+      const p = tr.pts;
+      if (tr.area) {
+        let ax = Infinity, bx = -Infinity, az = Infinity, bz = -Infinity;
+        for (let k = 0; k < tr.n; k++) { ax = Math.min(ax, p[2 * k]); bx = Math.max(bx, p[2 * k]); az = Math.min(az, p[2 * k + 1]); bz = Math.max(bz, p[2 * k + 1]); }
+        const [i0, i1] = cellRange(ax - 8, bx + 8, x0, mx), [j0, j1] = cellRange(az - 8, bz + 8, z0, mz);
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          const px = x0 + i * MASK_CELL, pz = z0 + j * MASK_CELL;
+          let inside = false, d = Infinity;
+          for (let k = 0, q = tr.n - 1; k < tr.n; q = k++) {
+            const xa = p[2 * k], za = p[2 * k + 1], xb = p[2 * q], zb = p[2 * q + 1];
+            if ((za > pz) !== (zb > pz) && px < (xb - xa) * (pz - za) / (zb - za) + xa) inside = !inside;
+            d = Math.min(d, distSeg(px, pz, xa, za, xb, zb));
+          }
+          const edge = inside ? d : -d;
+          if (edge > -8) paint(j * mx + i, tr, edge);
+        }
+        continue;
+      }
+      const half = tr.width / 2, reach = half + 8;
+      for (let k = 1; k < tr.n; k++) {
+        const ax = p[2 * k - 2], az = p[2 * k - 1], bx = p[2 * k], bz = p[2 * k + 1];
+        const [i0, i1] = cellRange(Math.min(ax, bx) - reach, Math.max(ax, bx) + reach, x0, mx);
+        const [j0, j1] = cellRange(Math.min(az, bz) - reach, Math.max(az, bz) + reach, z0, mz);
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          const edge = half - distSeg(x0 + i * MASK_CELL, z0 + j * MASK_CELL, ax, az, bx, bz);
+          if (edge > -8) paint(j * mx + i, tr, edge);
+        }
+      }
+    }
+    for (const l of w.lifts) {             // lift lines are cut through the woods; stations sit in clearings
+      const p = l.pts;
+      for (let k = 1; k < l.n; k++) {
+        const ax = p[2 * k - 2], az = p[2 * k - 1], bx = p[2 * k], bz = p[2 * k + 1];
+        const [i0, i1] = cellRange(Math.min(ax, bx) - 12, Math.max(ax, bx) + 12, x0, mx);
+        const [j0, j1] = cellRange(Math.min(az, bz) - 12, Math.max(az, bz) + 12, z0, mz);
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          const c = j * mx + i, edge = 7 - distSeg(x0 + i * MASK_CELL, z0 + j * MASK_CELL, ax, az, bx, bz);
+          trees[c] = Math.min(trees[c], 255 * (1 - smooth(-3, 1, edge)));
+        }
+      }
+      for (const s of [l.bottom, l.top]) {
+        const [i0, i1] = cellRange(s.x - 46, s.x + 46, x0, mx), [j0, j1] = cellRange(s.z - 46, s.z + 46, z0, mz);
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          const c = j * mx + i, edge = 38 - Math.hypot(x0 + i * MASK_CELL - s.x, z0 + j * MASK_CELL - s.z);
+          trees[c] = Math.min(trees[c], 255 * (1 - smooth(-6, 2, edge)));
+          groom[c] = Math.max(groom[c], 255 * smooth(-6, 6, edge));
+        }
+      }
+    }
+    for (const p of w.props) {              // buildings stand in a groomed clearing
+      const R = p.r + 22, [i0, i1] = cellRange(p.x - R - 8, p.x + R + 8, x0, mx), [j0, j1] = cellRange(p.z - R - 8, p.z + R + 8, z0, mz);
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const c = j * mx + i, edge = R - Math.hypot(x0 + i * MASK_CELL - p.x, z0 + j * MASK_CELL - p.z);
+        trees[c] = Math.min(trees[c], 255 * (1 - smooth(-6, 2, edge))); groom[c] = Math.max(groom[c], 255 * smooth(-6, 6, edge)); bump[c] = Math.min(bump[c], 255 * (1 - smooth(-6, 2, edge)));
+      }
+    }
+    for (let j = 0; j < mz; j++) for (let i = 0; i < mx; i++) {   // natural thinning, the treeline, and scraped ice
+      const c = j * mx + i, x = x0 + i * MASK_CELL, z = z0 + j * MASK_CELL;
+      if (groom[c] > 225 && T[c] >= 0 && !bump[c]) {              // where the traffic scrapes a groomed blue or black down to ice
+        const tr = w.trails[T[c]];
+        if (tr.diff >= 1 && !tr.park) ice[c] = 255 * smooth(0.64, 0.8, vnoise(x / 23 + 31.7, z / 23 - 12.3)) * smooth(225, 255, groom[c]);
+      }
+      if (bump[c]) {                          // smaller bumps where the hill is gentle
+        const sl = Math.hypot(w.farH(x + 12, z) - w.farH(x - 12, z), w.farH(x, z + 12) - w.farH(x, z - 12)) / 24;
+        bump[c] *= clamp(sl * 3, 0.3, 1);
+      }
+      if (!trees[c]) continue;
+      let f = 0.62 + 0.38 * smooth(0.25, 0.6, vnoise(x / 170, z / 170));
+      if (w.treeline != null) f *= 1 - smooth(w.treeline - 90 + 120 * (vnoise(x / 260, z / 260) - 0.5), w.treeline + 50, w.farH(x, z));
+      trees[c] *= f;
+    }
+    const sample = (A, x, z) => {
+      const fx = clamp((x - x0) / MASK_CELL, 0, mx - 1.001), fz = clamp((z - z0) / MASK_CELL, 0, mz - 1.001);
+      const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, o = j * mx + i;
+      return ((A[o] * (1 - u) + A[o + 1] * u) * (1 - v) + (A[o + mx] * (1 - u) + A[o + mx + 1] * u) * v) / 255;
+    };
+    w.groomAt = (x, z) => sample(groom, x, z);
+    w.treesAt = (x, z) => sample(trees, x, z);
+    w.bumpAt = (x, z) => sample(bump, x, z);
+    w.iceAt = (x, z) => sample(ice, x, z);
+    w.trailAt = (x, z) => T[clamp(Math.round((z - z0) / MASK_CELL), 0, mz - 1) * mx + clamp(Math.round((x - x0) / MASK_CELL), 0, mx - 1)];
+
+    // ---- the surface the rider is on
+    w.detail = function (x, z) {
+      const g = sample(groom, x, z), b = sample(bump, x, z);
+      const powder = (vnoise(x / 11, z / 11) - 0.5) * 0.7 + (vnoise(x / 4.3, z / 4.3) - 0.5) * 0.2;
+      const rollers = (vnoise(x / 38, z / 38) - 0.5) * 0.5;
+      let d = lerp(powder, rollers, g);
+      if (b > 0.01) d += b * 0.5 * Math.sin(x * 0.86 + 4 * vnoise(x / 11, z / 11)) * Math.sin(z * 0.74 + 4 * vnoise(z / 11 + 40, x / 11));
+      if (g > 0.04 && g < 0.96) d += 4 * g * (1 - g) * 0.26 * vnoise(x / 2.7, z / 2.7);       // snow pushed to the trail's edge
+      return d + w.jumpH(x, z);
+    };
+    w.height = (x, z) => w.baseH(x, z) + w.detail(x, z);
+    w.normal = function (x, z, o) {
+      const e = 0.8;
+      const dx = (w.height(x + e, z) - w.height(x - e, z)) / (2 * e), dz = (w.height(x, z + e) - w.height(x, z - e)) / (2 * e);
+      const l = 1 / Math.hypot(dx, 1, dz);
+      o.x = -dx * l; o.y = l; o.z = -dz * l;
+      return o;
+    };
+    w.inBounds = (x, z, m) => x > x0 + m && x < x1 - m && z > z0 + m && z < z1 - m;
+
+    // ---- trees: one candidate per TREE_CELL square, kept when the hash beats the local density
+    const treeOut = { x: 0, z: 0, h: 0, s: 0, sp: 0 };
+    w.treeInCell = function (i, j, o) {
+      o = o || treeOut;
+      const h = hash2(i, j);
+      const x = (i + 0.2 + 0.6 * ((h & 1023) / 1023)) * TREE_CELL, z = (j + 0.2 + 0.6 * (((h >>> 10) & 1023) / 1023)) * TREE_CELL;
+      if (((h >>> 20) & 4095) / 4095 >= sample(trees, x, z) * TREE_FILL) return null;
+      const a = h & 1023, b = (h >>> 10) & 1023, s = (a * 7 + b * 3) % 1024 / 1023, gy = w.farH(x, z);
+      const sp = (a * 13 + b * 5 + 300) % 1024 / 1023 < w.hardAt(gy) ? 1 : (a * 3 + b * 11 + 77) % 1024 / 1023 < w.forest.pine ? 2 : 0;   // fir, bare hardwood or aspen, pine
+      let ht = sp === 1 ? 9 + 8 * s : sp === 2 ? 10 + 9 * s : 8 + 9 * s;
+      if (w.treeline != null) ht *= lerp(1, 0.45, smooth(w.treeline - 160, w.treeline, gy));
+      o.x = x; o.z = z; o.h = ht; o.s = s; o.sp = sp;
+      return o;
+    };
+    w.treeHit = function (x, z, rad) {
+      const ci = Math.floor(x / TREE_CELL), cj = Math.floor(z / TREE_CELL);
+      for (let j = cj - 1; j <= cj + 1; j++) for (let i = ci - 1; i <= ci + 1; i++) {
+        const t = w.treeInCell(i, j);
+        if (t && (t.x - x) * (t.x - x) + (t.z - z) * (t.z - z) < rad * rad) return t;
+      }
+      return null;
+    };
+
+    // ---- lift lines: the cable from station to station over the towers. Chairs go up one side,
+    // round the bullwheel and down the other; the picture and the ride both read this.
+    w.liftLine = function (l) {
+      if (l.line) return l.line;
+      const surface = SURFACE.has(l.type), ch = surface ? 5 : 9.4, p = l.pts, pts = [], ss = [];
+      if (surface) { const n = Math.max(2, Math.round(l.len / 62) + 1); for (let k = 0; k < n; k++) ss.push(l.len * k / (n - 1)); }
+      else { const m = Math.max(2, Math.round((l.len - 28) / 62) + 1); ss.push(0); for (let k = 0; k < m; k++) ss.push(14 + (l.len - 28) * k / (m - 1)); ss.push(l.len); }
+      for (let k = 0; k < ss.length; k++) {
+        const s = ss[k]; let a = 1, run = 0;
+        while (a < l.n - 1 && run + Math.hypot(p[2 * a] - p[2 * a - 2], p[2 * a + 1] - p[2 * a - 1]) < s) { run += Math.hypot(p[2 * a] - p[2 * a - 2], p[2 * a + 1] - p[2 * a - 1]); a++; }
+        const sl = Math.hypot(p[2 * a] - p[2 * a - 2], p[2 * a + 1] - p[2 * a - 1]) || 1, f = clamp((s - run) / sl, 0, 1);
+        const x = lerp(p[2 * a - 2], p[2 * a], f), z = lerp(p[2 * a - 1], p[2 * a + 1], f), station = !surface && (k === 0 || k === ss.length - 1), ground = w.height(x, z);
+        pts.push({ x, z, ground, y: ground + (station ? STATION_H : ch), dx: (p[2 * a] - p[2 * a - 2]) / sl, dz: (p[2 * a + 1] - p[2 * a - 1]) / sl, s, station });
+      }
+      return l.line = { pts, len: l.len, surface, n: surface ? 0 : Math.max(2, Math.floor(l.len / 30)), loop: 2 * l.len + 2 * Math.PI * CABLE_HALF };
+    };
+
+    // ---- things beside the trails. Snow guns and the poles of SLOW banners are solid; lift-line
+    // ropes and fences are only drawn. Standing people wait in the lift lines and by the cabin.
+    w.furn = []; w.people = []; w.ropes = [];
+    {
+      const solid = [];
+      const c = { x: 0, z: 0, dx: 0, dz: 1 };
+      let guns = 0, slows = 0;
+      for (const tr of w.trails) {
+        if (tr.area || tr.glade || !tr.name) continue;
+        if (tr.diff <= 1 && !tr.mogul && tr.len > 300 && guns < 70) {
+          for (let s = 60 + hash2(tr.idx, 9) % 90; s < tr.len - 40 && guns < 70; s += 170) {
+            pointAt(tr, s, c); const side = hash2(tr.idx, 3) & 1 ? 1 : -1, o = (tr.width / 2 + 1.5) * side, x = c.x - c.dz * o, z = c.z + c.dx * o;
+            if (w.trailAt(x, z) >= 0 && w.groomAt(x, z) > 0.6) continue;         // that edge is another trail
+            w.furn.push({ kind: "gun", x, z, y: w.height(x, z), yaw: Math.atan2(c.dz * side, c.dx * side) }); solid.push({ x, z, r: 0.45 }); guns++;
+          }
+        }
+        if (tr.diff <= 1 && tr.len > 200 && slows < 24) {                         // SLOW where a green or blue runs out at a lift
+          const ex = tr.pts[2 * tr.n - 2], ez = tr.pts[2 * tr.n - 1];
+          if (!w.lifts.some(l => l.ridable && Math.hypot(l.bottom.x - ex, l.bottom.z - ez) < 170)) continue;
+          pointAt(tr, tr.len - 150, c); const side = hash2(tr.idx, 4) & 1 ? 1 : -1, o = tr.width * 0.2 * side, x = c.x - c.dz * o, z = c.z + c.dx * o;
+          if (w.furn.some(f => f.kind === "slow" && Math.hypot(f.x - x, f.z - z) < 70)) continue;
+          w.furn.push({ kind: "slow", x, z, y: w.height(x, z), yaw: Math.atan2(c.dx, c.dz) }); slows++;
+          for (const e of [-1, 1]) solid.push({ x: x - c.dz * 1.6 * e, z: z + c.dx * 1.6 * e, r: 0.3 });
+          for (const e of [-1, 1]) {                                              // orange fence along that edge of the trail
+            const fo = (tr.width / 2 - 1) * e, fx = c.x - c.dz * fo, fz = c.z + c.dx * fo;
+            w.furn.push({ kind: "fence", x: fx, z: fz, y: w.height(fx, fz), yaw: Math.atan2(c.dx, c.dz) + e * 0.12 });
+          }
+        }
+      }
+      for (const l of w.lifts) {
+        if (!l.ridable || SURFACE.has(l.type)) continue;
+        const L = w.liftLine(l), P = L.pts[0], rx = P.dz, rz = -P.dx;             // the up side is on this hand
+        for (const e of [-1.5, 1.5]) {                                           // two ropes funnel riders to the load board
+          const ax = P.x + rx * (CABLE_HALF + e) - P.dx * 13, az = P.z + rz * (CABLE_HALF + e) - P.dz * 13, bx = P.x + rx * (CABLE_HALF + e) + P.dx * 3, bz = P.z + rz * (CABLE_HALF + e) + P.dz * 3;
+          w.ropes.push({ ax, az, ay: w.height(ax, az), bx, bz, by: w.height(bx, bz) });
+        }
+        for (let k = 0; k < 3; k++) {
+          const d = 4.5 + k * 2.3, o = CABLE_HALF + (k % 2 ? 0.45 : -0.4), x = P.x + rx * o - P.dx * d, z = P.z + rz * o - P.dz * d, h = hash2(l.idx, k + 20);
+          w.people.push({ x, z, y: w.height(x, z), yaw: Math.atan2(P.dx, -P.dz) + ((h & 15) - 7) * 0.03, kit: h & 16 ? 1 : 0, col: (h >>> 5) % 8, lift: l.idx });
+        }
+      }
+      for (const p of w.props) if (p.kind === "waffle") {                         // people eating their waffles either side of the window
+        const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw), sx = fz, sz = -fx;
+        [[-6.2, 4.9, 0.9], [-7.4, 6.2, -1.9], [-7.0, 3.0, 1.5], [5.9, 5.6, -0.9], [7.0, 3.9, -1.7]].forEach(([a, b, turn], k) => {
+          const x = p.x + sx * a + fx * b, z = p.z + sz * a + fz * b, h = hash2(p.x | 0, k + 3);
+          w.people.push({ x, z, y: w.height(x, z), yaw: Math.atan2(fx, -fz) + Math.PI + turn, kit: 2, col: (h >>> 5) % 8, lift: -1, waffle: h & 1 ? "maple" : "chocolate" });
+        });
+      }
+      const OG = 16, grid = new Map(), key = (i, j) => i * 65536 + j;
+      for (const o of solid) for (let j = Math.floor((o.z - 1) / OG); j <= Math.floor((o.z + 1) / OG); j++) for (let i = Math.floor((o.x - 1) / OG); i <= Math.floor((o.x + 1) / OG); i++) { const k = key(i, j); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(o); }
+      w.obstHit = function (x, z, rad) {
+        const list = grid.get(key(Math.floor(x / OG), Math.floor(z / OG))); if (!list) return null;
+        for (const o of list) if ((o.x - x) * (o.x - x) + (o.z - z) * (o.z - z) < (rad + o.r) * (rad + o.r)) return o;
+        return null;
+      };
+    }
+
+    // ---- signs: one at the top of each named trail (not where a trail merely continues)
+    w.signs = [];
+    for (const tr of w.trails) {
+      if (!tr.name) continue;
+      const p = tr.pts, tx = p[0], tz = p[1];
+      let cont = false;
+      for (const o of w.trails) if (o !== tr && o.name === tr.name && !o.area && Math.hypot(o.pts[2 * o.n - 2] - tx, o.pts[2 * o.n - 1] - tz) < 30) cont = true;
+      if (cont || w.signs.some(s => s.name === tr.name && Math.hypot(s.tx - tx, s.tz - tz) < 90)) continue;
+      let dx, dz;
+      if (tr.area) { const n = w.normal(tx, tz, {}); dx = n.x; dz = n.z; } else { const k = Math.min(tr.n - 1, 2); dx = p[2 * k] - tx; dz = p[2 * k + 1] - tz; }
+      const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+      const off = tr.area ? 0 : tr.width / 2 - 3;
+      const x = tx + dx * 14 - dz * off, z = tz + dz * 14 + dx * off;
+      w.signs.push({ name: tr.name, diff: tr.diff, trail: tr.idx, x, z, y: w.height(x, z), tx, tz, dx, dz });
+    }
+
+    for (const p of w.props) {
+      p.y = w.height(p.x, p.z);
+      if (p.kind === "waffle") w.signs.unshift({ name: w.shop.name, kind: "waffle", diff: -1, trail: -1, x: p.x, z: p.z, y: p.y + 1.5, tx: p.x, tz: p.z, dx: 0, dz: 1 });
+    }
+
+    if (w.park != null) { const t = w.trails[w.park], x = t.pts[0], z = t.pts[1]; w.signs.push({ name: "Terrain park", kind: "park", diff: -1, trail: t.idx, x, z, y: w.height(x, z) + 1, tx: x, tz: z, dx: 0, dz: 1 }); }
+
+    // ---- facts for the menus
+    const ride = w.lifts.filter(l => l.ridable);
+    const named = new Map();
+    for (const t of w.trails) if (t.name && !named.has(t.name)) named.set(t.name, t.diff);
+    const byDiff = [0, 0, 0, 0]; for (const d of named.values()) byDiff[d]++;
+    w.stats = {
+      trails: named.size, byDiff, lifts: ride.length,
+      summit: ride.length ? Math.max(...ride.map(l => l.top.y)) + w.hMin : 0,
+      base: ride.length ? Math.min(...ride.map(l => l.bottom.y)) + w.hMin : 0,
+    };
+    w.stats.vertical = w.stats.summit - w.stats.base;
+    return w;
+  }
+
+  // Where a rider gets off a lift, and which way they face: toward the nearest trail top, else downhill.
+  function dropIn(w, lift) {
+    const p = lift.pts, n = lift.n;
+    let dx = p[2 * n - 2] - p[2 * n - 4], dz = p[2 * n - 1] - p[2 * n - 3];
+    const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+    const x = lift.top.x + dx * 16, z = lift.top.z + dz * 16;
+    let bestD = 170, tx = 0, tz = 0, found = false;
+    for (const t of w.trails) {
+      if (t.area) continue;
+      const d = Math.hypot(t.pts[0] - x, t.pts[1] - z);
+      if (d < bestD && d > 6) { bestD = d; const k = Math.min(t.n - 1, 1); tx = lerp(t.pts[0], t.pts[2 * k], 0.5); tz = lerp(t.pts[1], t.pts[2 * k + 1], 0.5); found = true; }
+    }
+    let yaw;
+    if (found) yaw = Math.atan2(tx - x, -(tz - z));
+    else { const nn = w.normal(x, z, {}); yaw = Math.atan2(nn.x, -nn.z); }
+    return { x, z, yaw };
+  }
+
+  // ------------------------------------------------------------------ the rider
+  const KIT = {
+    board: { leanTau: 0.2, aGroom: 12.5, aPow: 9, grip: 0.9, drag: 0.0033, dragTuck: 0.0021, eye: 1.62 },
+    ski: { leanTau: 0.14, aGroom: 14, aPow: 8.5, grip: 0.92, drag: 0.0031, dragTuck: 0.0019, eye: 1.68 },
+  };
+  const CRASH_TIME = 2.6;
+  // What a waffle does once eaten. Chocolate is speed: less drag and a push. Maple is air: a pop
+  // off every lip, a slower fall, and legs that take a harder landing.
+  const BOOST = { chocolate: { time: 9, name: "Chocolate rush" }, maple: { time: 14, name: "Maple air" } };
+  // The Waffle Hut, in its own axes (+z is the front; y is measured from the ground group, so the
+  // floor and the porch deck are at y = floor). eye/look: where a visitor stands and what they face, the
+  // serving window, as [x, height above the floor, z]. walk: seconds to walk up. A rider within `near`
+  // metres going slower than `slow` is walked up; afterwards they are set down `out` metres in front.
+  // Tricks. Once a rider is properly in the air (after `after` seconds and `high` metres up), leaning
+  // spins them, braking flips them backwards (inp.up: forwards) and a tuck is a grab. Let go and the
+  // body squares itself up to the nearest half spin and whole flip. Landing further out than the
+  // tolerances is a wipeout. Rates in radians a second. Only for a rider whose input asks (inp.tricks).
+  const TAU = Math.PI * 2, TRICK = { after: 0.22, high: 1.2, spin: 6.6, flip: 6.2, settle: 6.2, spinTol: 1.0, flipTol: 0.95, grab: 0.25, slow: 0.4 };
+  // Let go and the rider finishes the turn they are in: on to the next half spin once a fifth of the way
+  // there, on round the flip once a third of the way, and otherwise back to where they started.
+  const settleTo = (v, unit, dir, commit) => (dir > 0 ? Math.ceil(v / unit - commit) : dir < 0 ? Math.floor(v / unit + commit) : Math.round(v / unit)) * unit;
+  // Is this rider far enough into a jump for tricks (and for the page to slow time)?
+  const trickAir = (w, r) => !!r.air && !r.crash && r.airT > TRICK.after && (!!r.trick || r.y - w.height(r.x, r.z) > TRICK.high);
+  function trickName(t) {
+    const flip = t.flips ? (t.flips === 2 ? "Double " : t.flips > 2 ? "Triple " : "") + (t.back ? (t.flips > 1 ? "backflip" : "Backflip") : (t.flips > 1 ? "front flip" : "Front flip")) : "";
+    const rot = [flip, t.spin ? String(t.spin) : ""].filter(Boolean).join(" ");
+    return rot ? rot + (t.grab ? " with a grab" : "") : "Grab";
+  }
+  function trickPoints(t) {
+    const n = t.spin / 180, m = t.flips;
+    return Math.round(((50 * n * n + 150 * n) + (400 * m * m + 400 * m)) * (n && m ? 1.25 : 1) + (t.grab ? 150 + Math.min(450, 200 * t.grab) : 0));
+  }
+  // The hut is the Waffle Hut everywhere but Mad River Glen, where it is the Snack Shack (a grey shed).
+  const SHOPS = { madriver: { name: "Snack Shack", who: "Sam", style: "shack" } }, SHOP = { name: "Waffle Hut", who: "Maddie", style: "log" };
+  const CABIN = { floor: 1.0, eye: [0.25, 1.6, 5.3], look: [0.25, 1.53, 1.9], fov: 47, walk: 1.3, r: 4.6, near: 24, slow: 9, out: 9.5 };
+  function eatWaffle(r, kind) { if (!BOOST[kind]) return false; r.boost = { kind, t: BOOST[kind].time, max: BOOST[kind].time }; return true; }
+
+  function createRider(w, kit, at) {
+    const r = {
+      kit: KIT[kit] ? kit : "board", x: at.x, z: at.z, y: 0, vx: 0, vy: 0, vz: 0, yaw: at.yaw || 0,
+      lean: 0, air: false, airT: 0, speed: 0, slip: 0, spray: 0, gLat: 0, impact: 0, brake: 0, tuck: 0,
+      crash: null, trail: -2, groom: 1, ice: 0, iceScale: 1, bump: 0, landed: null, boost: null, trick: null, groundT: 1, ax: at.x, az: at.z, nx: 0, ny: 1, nz: 0, atLift: -1, atWaffle: false, cabin: null,
+      stats: { time: 0, vert: 0, dist: 0, top: 0, falls: 0, airTime: 0, trails: [] },
+    };
+    r.y = w.height(r.x, r.z);
+    return r;
+  }
+
+  const N = { x: 0, y: 1, z: 0 };
+  function substep(w, r, inp, dt) {
+    const P = KIT[r.kit];
+    r.lean += (clamp(inp.lean || 0, -1, 1) - r.lean) * (1 - Math.exp(-dt / P.leanTau));
+    const brake = r.brake = clamp(inp.brake || 0, 0, 1), tuck = r.tuck = inp.tuck ? 1 : 0;
+    w.normal(r.x, r.z, N);
+    r.nx = N.x; r.ny = N.y; r.nz = N.z;
+    let sp = Math.hypot(r.vx, r.vy, r.vz);
+    const rush = r.boost && r.boost.kind === "chocolate" ? Math.min(1, r.boost.t) : 0, lift = r.boost && r.boost.kind === "maple" ? Math.min(1, r.boost.t) : 0;
+    r.vy -= G * dt * (r.air ? 1 - 0.3 * lift : 1);
+    if (!r.air) {
+      const g = r.groom = w.groomAt(r.x, r.z), ice = r.ice = w.iceAt(r.x, r.z) * r.iceScale;
+      const aMax = lerp(P.aPow, P.aGroom, g) * (tuck ? 0.6 : 1) * (1 - 0.4 * ice);
+      const aLat = r.lean * aMax;
+      let omega = aLat / Math.max(sp, 5);
+      // a flat board seeks the fall line
+      const slope = Math.sqrt(Math.max(0, 1 - N.y * N.y));
+      let fx = Math.sin(r.yaw), fz = -Math.cos(r.yaw);
+      if (slope > 0.02 && !(brake > 0.5 && sp < 2)) {
+        const dx = N.x / slope, dz = N.z / slope;
+        let cross = fx * dz - fz * dx; const dot = fx * dx + fz * dz;
+        if (dot < 0) cross = cross >= 0 ? 1 : -1;
+        omega += cross * Math.min(1, slope * 3) * (sp < 4 ? 1.6 : 0.55) * (1 - Math.min(1, Math.abs(r.lean) * 3));
+      }
+      r.yaw = wrapPi(r.yaw + omega * dt);
+      // the carved share of the turn swings the velocity with the board, losing nothing
+      const carve = Math.min(1, P.grip * (1 - 0.4 * ice) * aMax / Math.max(1e-6, Math.abs(aLat)));
+      const th = -omega * dt * carve, c = Math.cos(th), s = Math.sin(th);
+      const cx = N.y * r.vz - N.z * r.vy, cy = N.z * r.vx - N.x * r.vz, cz = N.x * r.vy - N.y * r.vx;
+      r.vx = r.vx * c + cx * s; r.vy = r.vy * c + cy * s; r.vz = r.vz * c + cz * s;
+      // board axes on the slope
+      fx = Math.sin(r.yaw); fz = -Math.cos(r.yaw);
+      let fy = -(N.x * fx + N.z * fz) / N.y;
+      const fl = 1 / Math.hypot(fx, fy, fz); fx *= fl; fy *= fl; fz *= fl;
+      const rx = fy * N.z - fz * N.y, ry = fz * N.x - fx * N.z, rz = fx * N.y - fy * N.x;
+      const vn = r.vx * N.x + r.vy * N.y + r.vz * N.z;
+      let vf = r.vx * fx + r.vy * fy + r.vz * fz, vs = r.vx * rx + r.vy * ry + r.vz * rz;
+      // an edge set across the hill holds against gravity's sideways pull
+      const edge = Math.abs(r.lean), hold = Math.max(0.5 + 0.5 * edge, brake);
+      vs += G * ry * hold * dt;                       // cancels that share of gravity along the board's side axis
+      const vs2 = vs * Math.exp(-(1.5 + 9 * edge + 6 * brake) * (1 - 0.65 * ice) * dt);
+      r.slip = vs2;
+      const scrub = Math.abs(vs - vs2) / dt;
+      vs = vs2;
+      sp = Math.hypot(vf, vs);
+      const mu = lerp(0.085, 0.04, g) * (1 - 0.5 * ice);
+      const dec = mu * G * N.y + (tuck ? P.dragTuck : P.drag) * (1 - 0.5 * rush) * sp * sp + brake * (4.5 + 0.3 * sp) * (1 - 0.5 * ice);
+      if (rush && !brake && sp > 1) vf += 3.2 * rush * dt;
+      if (sp > 1e-4) { const k = Math.max(0, sp - dec * dt) / sp; vf *= k; vs *= k; }
+      if (!brake && sp < 3.5) vf += (1.4 + 3 * r.bump) * dt;         // skating along a flat, or stepping out of a trough
+      if (brake > 0.5 && sp < 1.3) { vf = 0; vs = 0; }
+      const vnk = Math.max(vn, -40);
+      r.vx = fx * vf + rx * vs + N.x * vnk; r.vy = fy * vf + ry * vs + N.y * vnk; r.vz = fz * vf + rz * vs + N.z * vnk;
+      r.gLat = aLat / G;
+      const want = clamp(scrub * 0.09 + Math.abs(aLat) * sp * 0.0032 + brake * sp * 0.12, 0, 1) * (0.6 + 0.4 * (1 - g) + 0.0);
+      r.spray += (want - r.spray) * Math.min(1, dt * 10);
+    } else {
+      const d = 0.0012 * sp; r.vx -= r.vx * d * dt; r.vz -= r.vz * d * dt;
+      if (inp.tricks && r.airT > TRICK.after && (r.trick || r.y - w.height(r.x, r.z) > TRICK.high)) {
+        const k = r.trick || (r.trick = { spin: 0, flip: 0, grab: 0, on: false });
+        const si = clamp(inp.lean || 0, -1, 1), fi = clamp((inp.brake || 0) - (inp.up || 0), -1, 1), st = TRICK.settle * dt;
+        if (Math.abs(si) > 0.15) { k.spin += si * TRICK.spin * dt; k.on = true; k.sd = Math.sign(si); } else k.spin += clamp(settleTo(k.spin, Math.PI, k.sd || 0, 0.2) - k.spin, -st, st);
+        if (Math.abs(fi) > 0.15) { k.flip += fi * TRICK.flip * dt; k.on = true; k.fd = Math.sign(fi); } else k.flip += clamp(settleTo(k.flip, TAU, k.fd || 0, 0.33) - k.flip, -st, st);
+        if (inp.tuck) k.grab += dt;
+      } else r.yaw = wrapPi(r.yaw + r.lean * 0.5 * dt);
+      r.spray *= Math.exp(-dt * 8); r.gLat *= Math.exp(-dt * 6);
+    }
+    const y0 = r.y;
+    r.x += r.vx * dt; r.y += r.vy * dt; r.z += r.vz * dt;
+    const h = w.height(r.x, r.z);
+    // In the bumps the legs reach down into the troughs: the rider stays on the snow over a crest
+    // unless thrown off it hard.
+    let reach = 0.03;
+    if (!r.air) { r.bump = w.bumpAt(r.x, r.z); if (r.bump > 0.05) reach += 0.5 * r.bump; }
+    let grounded = r.y <= h + reach, vn = 0;
+    if (grounded) {
+      w.normal(r.x, r.z, N);
+      vn = r.vx * N.x + r.vy * N.y + r.vz * N.z;
+      if (r.y > h + 0.03 && vn > 5.5) grounded = false;                  // bucked
+    }
+    if (grounded) {
+      if (vn < 0) {                                  // meeting the snow: the speed into it is lost
+        if (r.air && r.airT > 0.12) r.impact = Math.max(r.impact, -vn);
+        const s0 = Math.hypot(r.vx, r.vy, r.vz);
+        r.vx -= N.x * vn; r.vy -= N.y * vn; r.vz -= N.z * vn;
+        if (!r.air && r.bump > 0.05) {               // knees soak up most of a bump's face
+          const s1 = Math.hypot(r.vx, r.vy, r.vz), k = s1 > 1e-3 ? lerp(s1, s0, 0.8 * Math.min(1, r.bump * 2)) / s1 : 1;
+          r.vx *= k; r.vy *= k; r.vz *= k;
+        }
+      } else if (r.y > h + 0.03) {                   // absorbed over a crest: follow the snow, keep the speed
+        const s0 = Math.hypot(r.vx, r.vy, r.vz);
+        r.vx -= N.x * vn; r.vy -= N.y * vn; r.vz -= N.z * vn;
+        const s1 = Math.hypot(r.vx, r.vy, r.vz); if (s1 > 1e-3) { const k = s0 / s1; r.vx *= k; r.vy *= k; r.vz *= k; }
+      }
+      r.y = h;
+      if (r.air && r.airT > 0.45) r.landed = { t: r.airT, d: Math.hypot(r.x - r.ax, r.z - r.az), impact: r.impact };
+      if (r.trick) {                                 // how the trick came down
+        const k = r.trick, n = Math.round(k.spin / Math.PI), m = Math.round(k.flip / TAU); r.trick = null;
+        if (r.landed) {
+          if (k.on && (Math.abs(k.spin - n * Math.PI) > TRICK.spinTol || Math.abs(k.flip - m * TAU) > TRICK.flipTol)) r.landed.bail = true;
+          else if (n || m || k.grab > TRICK.grab) r.landed.trick = { spin: Math.abs(n) * 180, flips: Math.abs(m), back: m > 0, grab: k.grab > TRICK.grab ? k.grab : 0 };
+        }
+      }
+      r.air = false; r.airT = 0;
+      r.groundT += dt;
+    } else {
+      if (!r.air && lift && r.groundT > 0.5 && r.speed > 4) r.vy += (2.4 + 0.1 * Math.min(20, r.speed)) * lift;      // maple: a pop off the lip
+      if (!r.air) { r.ax = r.x; r.az = r.z; r.groundT = 0; } r.air = true; r.airT += dt; if (r.airT > 0.12) r.stats.airTime += dt; }
+    r.impact *= Math.exp(-dt * 5);
+    r.speed = Math.hypot(r.vx, r.vy, r.vz);
+    const st = r.stats;
+    st.time += dt; st.dist += Math.hypot(r.vx, r.vz) * dt; if (r.y < y0) st.vert += y0 - r.y;
+    if (r.speed > st.top) st.top = r.speed;
+  }
+
+  // One frame of riding. Returns "crash" on the step a wipeout starts, "up" when it ends, else null.
+  function stepRider(w, r, inp, dt) {
+    if (r.crash) {
+      r.crash.t += dt; r.vx = r.vy = r.vz = 0; r.speed = 0; r.spray = 0; r.lean *= Math.exp(-dt * 6); r.gLat = 0;
+      if (r.crash.t < CRASH_TIME) return null;
+      r.crash = null;
+      const n = w.normal(r.x, r.z, {});
+      if (Math.hypot(n.x, n.z) > 0.03) r.yaw = Math.atan2(n.x, -n.z);
+      return "up";
+    }
+    dt = Math.min(dt, 0.1);
+    const steps = Math.max(1, Math.ceil(dt * 120)), h = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      substep(w, r, inp, h);
+      const t = r.air && r.y > w.height(r.x, r.z) + 2.5 ? null : w.treeHit(r.x, r.z, 0.62) || w.obstHit(r.x, r.z, 0.5);
+      if (t) {
+        const dx = r.x - t.x, dz = r.z - t.z, l = Math.hypot(dx, dz) || 1;
+        r.x = t.x + dx / l * (1.1 + (t.r || 0)); r.z = t.z + dz / l * (1.1 + (t.r || 0)); r.y = w.height(r.x, r.z);
+        if (r.speed > 3.2) { r.crash = { t: 0, speed: r.speed }; r.stats.falls++; r.vx = r.vy = r.vz = 0; r.air = false; return "crash"; }
+        r.vx *= 0.3; r.vz *= 0.3;
+      }
+      if (!w.inBounds(r.x, r.z, 40)) {               // the edge of the map: turn the rider back
+        const cx = (w.x0 + w.x1) / 2, cz = (w.z0 + w.z1) / 2;
+        r.yaw = Math.atan2(cx - r.x, -(cz - r.z)); r.vx = r.vy = r.vz = 0;
+        r.x = clamp(r.x, w.x0 + 41, w.x1 - 41); r.z = clamp(r.z, w.z0 + 41, w.z1 - 41);
+      }
+    }
+    if (r.boost && (r.boost.t -= dt) <= 0) r.boost = null;
+    if (r.landed && (r.landed.bail || r.landed.impact > (r.boost && r.boost.kind === "maple" ? 19 : 12.5)) && !r.crash) { r.crash = { t: 0, speed: r.speed }; r.stats.falls++; r.vx = r.vy = r.vz = 0; r.landed = null; return "crash"; }
+    const ti = w.trailAt(r.x, r.z);
+    if (ti !== r.trail) { r.trail = ti; r.trailT = 0; }
+    else if ((r.trailT = (r.trailT || 0) + dt) > 1.2 && ti >= 0) {      // on it long enough to count as ridden
+      const name = w.trails[ti].name, tl = r.stats.trails;
+      if (name && tl[tl.length - 1] !== name) tl.push(name);
+    }
+    r.atWaffle = false; r.cabin = null;
+    for (const p of w.props) {              // buildings: slide off them, never through
+      const dx = r.x - p.x, dz = r.z - p.z, d = Math.hypot(dx, dz) || 1;
+      if (p.kind === "waffle" && d < CABIN.near) { r.atWaffle = true; r.cabin = p; }
+      if (d < p.r + 0.6) { r.x = p.x + dx / d * (p.r + 0.6); r.z = p.z + dz / d * (p.r + 0.6); r.y = w.height(r.x, r.z); r.vx *= 0.2; r.vy = 0; r.vz *= 0.2; }
+    }
+    r.atLift = -1;
+    for (const l of w.lifts) if (l.ridable && Math.abs(l.bottom.x - r.x) < 30 && Math.hypot(l.bottom.x - r.x, l.bottom.z - r.z) < 30) { r.atLift = l.idx; break; }
+    return null;
+  }
+
+  // A rider that follows real trails downhill in linked turns, taking a trail that continues
+  // where one ends: the menus' backdrop and the tests' driver.
+  function nearestOn(tr, x, z) {
+    const p = tr.pts; let bs = 0, bd = Infinity;
+    for (let k = 1; k < tr.n; k++) {
+      const ax = p[2 * k - 2], az = p[2 * k - 1], dx = p[2 * k] - ax, dz = p[2 * k + 1] - az, l2 = dx * dx + dz * dz;
+      const t = l2 > 0 ? clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1) : 0;
+      const d = Math.hypot(x - ax - dx * t, z - az - dz * t);
+      if (d < bd) { bd = d; bs = lerp(tr.cum[k - 1], tr.cum[k], t); }
+    }
+    return { s: bs, d: bd };
+  }
+  function pointAt(tr, s, o) {
+    let k = 1; while (k < tr.n - 1 && tr.cum[k] < s) k++;
+    const f = clamp((s - tr.cum[k - 1]) / Math.max(1e-3, tr.cum[k] - tr.cum[k - 1]), 0, 1), p = tr.pts;
+    o.x = lerp(p[2 * k - 2], p[2 * k], f); o.z = lerp(p[2 * k - 1], p[2 * k + 1], f);
+    const dx = p[2 * k] - p[2 * k - 2], dz = p[2 * k + 1] - p[2 * k - 1], l = Math.hypot(dx, dz) || 1;
+    o.dx = dx / l; o.dz = dz / l;
+    return o;
+  }
+  const AP = { x: 0, z: 0 };
+  function autopilot(w, r, st, dt) {
+    st.t = (st.t || 0) + dt;
+    const under = r.trail >= 0 && !w.trails[r.trail].area && r.trail !== st.skip ? w.trails[r.trail] : null;
+    let tr = st.tr != null ? w.trails[st.tr] : under;
+    let near = tr && nearestOn(tr, r.x, r.z);
+    if (tr && under && under !== tr && near.d > tr.width * 0.6) { tr = under; near = nearestOn(tr, r.x, r.z); }
+    if (tr && near.s > tr.len - 40) {
+      const ex = tr.pts[2 * tr.n - 2], ez = tr.pts[2 * tr.n - 1], ey = w.baseH(ex, ez);
+      let best = null, score = 25;
+      for (const o of w.trails) {
+        if (o === tr || o.area || o.idx === st.skip) continue;
+        const q = nearestOn(o, ex, ez);
+        if (q.d > 50 || o.len - q.s < 60) continue;
+        const sc = ey - w.baseH(o.pts[2 * o.n - 2], o.pts[2 * o.n - 1]) + (hash2(o.idx, st.seed | 0) % 60);
+        if (sc > score) { score = sc; best = o; }
+      }
+      if (best) { tr = best; near = nearestOn(tr, r.x, r.z); }
+      else if (near.s > tr.len - 12) { st.skip = tr.idx; tr = null; }
+    }
+    st.tr = tr ? tr.idx : null;
+    if (tr) pointAt(tr, Math.min(tr.len, Math.max(near.s, 0) + 34), AP);
+    else { const n = w.normal(r.x, r.z, {}); const l = Math.hypot(n.x, n.z) || 1; AP.x = r.x + n.x / l * 30; AP.z = r.z + n.z / l * 30; }
+    const err = wrapPi(Math.atan2(AP.x - r.x, -(AP.z - r.z)) - r.yaw);
+    const cruise = st.cruise || 15;
+    const sway = tr && Math.abs(err) < 0.5 ? 0.5 * Math.sin(st.t * 1.15) : 0;
+    return { lean: clamp(err * 1.5 + sway, -1, 1), brake: r.speed > cruise ? clamp((r.speed - cruise) / 6, 0, 0.7) : 0, tuck: 0 };
+  }
+
+  // ------------------------------------------------------------------ chairlifts
+  // Where a chair hangs from the cable, u metres round the loop: up one side, round the top
+  // bullwheel, down the other, round the bottom one. rot is the chair's turn about the vertical.
+  function chairPose(line, u, o) {
+    const L = line.len, R = CABLE_HALF, arc = Math.PI * R;
+    u = ((u % line.loop) + line.loop) % line.loop;
+    let s, side = 1, phi = -1, top = false;
+    if (u < L) s = u;
+    else if (u < L + arc) { s = L; phi = (u - L) / R; top = true; }
+    else if (u < 2 * L + arc) { s = L - (u - L - arc); side = -1; }
+    else { s = 0; phi = (u - 2 * L - arc) / R; }
+    const P = line.pts; let a = 1; while (a < P.length - 1 && P[a].s < s) a++;
+    const A = P[a - 1], B = P[a], f = clamp((s - A.s) / Math.max(1e-3, B.s - A.s), 0, 1), dx = A.dx, dz = A.dz, psi = Math.atan2(dx, dz);
+    let lat, fwd = 0;
+    if (phi < 0) { lat = side * R; o.rot = psi + (side > 0 ? Math.PI : 0); }
+    else if (top) { lat = R * Math.cos(phi); fwd = R * Math.sin(phi); o.rot = psi + Math.PI - phi; }
+    else { lat = -R * Math.cos(phi); fwd = -R * Math.sin(phi); o.rot = psi - phi; }
+    o.x = lerp(A.x, B.x, f) + dz * lat + dx * fwd; o.y = lerp(A.y, B.y, f) - Math.sin(f * Math.PI) * 0.5; o.z = lerp(A.z, B.z, f) - dx * lat + dz * fwd;
+    o.s = s; o.up = u < L;
+    return o;
+  }
+  const chairU = (line, k, time) => (k / (2 * line.n) * line.loop + time * CHAIR_SPEED) % line.loop;
+  const lerpAngle = (a, b, t) => a + wrapPi(b - a) * t;
+
+  // A ride up a chairlift, as the rider sees it: slide to the load board and watch the chair come
+  // round, sit, bar down, and ride the whole line to the top station; bar up, stand and slide off to
+  // where C.dropIn puts a rider. ride.left is the seconds still to go.
+  // `from` is where the rider stands ({x, z, yaw}); without it the ride starts near the top.
+  function startLift(w, lift, time, from) {
+    const line = w.liftLine(lift), P0 = line.pts[0], n2 = 2 * line.n;
+    const ride = { lift: lift.idx, line, t: 0, phase: "ride2", k: 0, bar: 1, seat: 1, blink: 0, done: false, to: 0, t1: 0, left: 0,
+      yawUp: Math.atan2(P0.dx, -P0.dz), drop: dropIn(w, lift), cam: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }, chair: { x: 0, y: 0, z: 0, rot: 0, s: 0, up: true } };
+    if (from) {
+      const lp = chairPose(line, LOAD_S, {});
+      ride.from = { x: from.x, z: from.z, yaw: from.yaw || 0 }; ride.load = { x: lp.x, z: lp.z };
+      ride.walk = clamp(Math.hypot(lp.x - from.x, lp.z - from.z) / 3.2, 1.2, 4.5);
+      let best = Infinity;
+      for (let k = 0; k < n2; k++) { const ta = ((LOAD_S - chairU(line, k, time) + line.loop) % line.loop) / CHAIR_SPEED; if (ta >= ride.walk + 1.6 && ta < best) { best = ta; ride.k = k; } }
+      ride.board = best; ride.phase = "load"; ride.bar = 0; ride.seat = 0;
+    } else {
+      let best = -1;
+      for (let k = 0; k < n2; k++) { const u = chairU(line, k, time); if (u < line.len - 14 && u > best) { best = u; ride.k = k; } }
+    }
+    stepLift(w, ride, 0, time, 0);
+    return ride;
+  }
+  function stepLift(w, ride, dt, time, look) {
+    const line = ride.line, L = line.len, cam = ride.cam, ch = ride.chair;
+    ride.t += dt; ride.blink = 0;
+    chairPose(line, chairU(line, ride.k, time), ch);
+    if (ride.phase === "load") {
+      const t = ride.t, a = smooth(0, ride.walk, t);
+      cam.x = lerp(ride.from.x, ride.load.x, a); cam.z = lerp(ride.from.z, ride.load.z, a); cam.y = w.height(cam.x, cam.z) + 1.65;
+      const yaw = lerpAngle(ride.from.yaw, ride.yawUp, smooth(0, Math.min(1.4, ride.walk), t));
+      const back = smooth(ride.walk - 0.7, ride.walk + 0.3, t) * (1 - smooth(ride.board - 1.1, ride.board - 0.3, t));   // look round for the chair
+      cam.yaw = lerpAngle(yaw, Math.atan2(ch.x - cam.x, -(ch.z - cam.z)), back * 0.92); cam.pitch = -0.06 - 0.1 * back;
+      ride.left = ride.board - t + (L - LOAD_S) / CHAIR_SPEED;
+      if (t >= ride.board) { ride.phase = "ride1"; ride.t1 = 0; ride.sx = cam.x; ride.sy = cam.y; ride.sz = cam.z; }
+      return ride;
+    }
+    // seated: a little right of the hanger, eyes above the seat
+    const c = Math.cos(ch.rot), s = Math.sin(ch.rot), lx = 0.55, lz = -0.02;
+    const ex = ch.x + lx * c + lz * s, ey = ch.y - SEAT_DROP + SEAT_EYE, ez = ch.z - lx * s + lz * c;
+    const sway = Math.sin(time * 0.9) * 0.02;
+    if (ride.phase === "off") {
+      ride.to += dt; const a = smooth(0, 2.4, ride.to), d = ride.drop;
+      cam.x = lerp(ride.ox, d.x, a); cam.z = lerp(ride.oz, d.z, a);
+      cam.y = lerp(ride.oy, w.height(cam.x, cam.z) + 1.65, smooth(0, 1.1, ride.to));
+      cam.yaw = lerpAngle(ride.oyaw, d.yaw, smooth(0.5, 2.4, ride.to)); cam.pitch = lerp(-0.12, -0.17, a);
+      ride.seat = 1 - smooth(0, 0.9, ride.to); ride.bar = 0; ride.left = 0;
+      if (ride.to >= 2.4) ride.done = true;
+      return ride;
+    }
+    cam.x = ex; cam.y = ey; cam.z = ez; cam.yaw = ride.yawUp + clamp(look || 0, -1, 1) * 1.35 + sway; cam.pitch = -0.13;
+    if (ride.phase === "ride1") {
+      ride.t1 += dt;
+      const a = smooth(0, 0.7, ride.t1);              // sitting down as the chair takes the weight
+      cam.x = lerp(ride.sx, ex, a); cam.y = lerp(ride.sy, ey, a) - 0.12 * Math.sin(Math.PI * clamp(ride.t1 / 0.7, 0, 1)); cam.z = lerp(ride.sz, ez, a);
+      ride.seat = a; ride.bar = smooth(1.3, 2.6, ride.t1);
+      if (ride.t1 > 3) ride.phase = "ride2";
+    }
+    ride.left = Math.max(0, L - ch.s) / CHAIR_SPEED;
+    ride.bar = Math.min(ride.bar, 1 - smooth(L - 30, L - 14, ch.s));
+    if (!ch.up || ch.s >= L - 2.5) { ride.phase = "off"; ride.to = 0; ride.ox = cam.x; ride.oy = cam.y; ride.oz = cam.z; ride.oyaw = cam.yaw; }
+    return ride;
+  }
+
+  // ------------------------------------------------------------------ other people on the hill
+  // Skiers and boarders who follow the real trails near the rider in linked turns, each at their own
+  // pace. They are steered along the trail's line, not simulated: cheap, and they never get lost.
+  function nextTrails(w, tr) {
+    if (tr.next) return tr.next;
+    const ex = tr.pts[2 * tr.n - 2], ez = tr.pts[2 * tr.n - 1], out = [];
+    for (const o of w.trails) {
+      if (o === tr || o.area || Math.abs(o.pts[0] - ex) + Math.abs(o.pts[1] - ez) > 4000) continue;
+      const q = nearestOn(o, ex, ez);
+      if (q.d < 45 && o.len - q.s > 60) out.push({ idx: o.idx, s: q.s });
+    }
+    return tr.next = out;
+  }
+  function createCrowd(w, n, seed) {
+    const c = { list: [], near: [], scan: 0, seed: seed || 1 };
+    for (let i = 0; i < n; i++) c.list.push({ on: false, x: 0, y: 0, z: 0, yaw: 0, lean: 0, tr: 0, s: 0, off: 0, ph: 0, v: 0, v0: 0, amp: 0, lam: 20, kit: 0, col: 0, down: 0, skill: 0.5, id: i });
+    return c;
+  }
+  const CP = { x: 0, z: 0, dx: 0, dz: 1 };
+  function stepCrowd(w, c, r, dt) {
+    const rnd = () => (c.seed = Math.imul(c.seed ^ (c.seed >>> 15), 0x2c1b3c6d) + 0x9e3779b9 | 0, (c.seed >>> 0) / 4294967296);
+    c.scan -= dt;
+    if (c.scan <= 0) {                      // the trails within reach of the rider
+      c.scan = 2; c.near.length = 0;
+      for (const t of w.trails) {
+        if (t.area || t.len < 120) continue;
+        for (let k = 0; k < t.n; k += 2) if (Math.abs(t.pts[2 * k] - r.x) < 560 && Math.abs(t.pts[2 * k + 1] - r.z) < 560) { c.near.push(t); break; }
+      }
+    }
+    const fx = Math.sin(r.yaw), fz = -Math.cos(r.yaw);
+    let hit = null;
+    for (const p of c.list) {
+      if (!p.on) {                          // put this one on a trail nearby, out of the rider's immediate sight
+        if (!c.near.length) continue;
+        const t = c.near[Math.floor(rnd() * c.near.length)], s = 20 + rnd() * Math.max(1, t.len - 60);
+        pointAt(t, s, CP);
+        const dx = CP.x - r.x, dz = CP.z - r.z, d = Math.hypot(dx, dz);
+        if (d > 600 || d < 70 || (d < 230 && dx * fx + dz * fz > 0)) continue;
+        p.on = true; p.tr = t.idx; p.s = s; p.skill = rnd(); p.kit = rnd() < 0.4 ? 1 : 0; p.col = Math.floor(rnd() * 8); p.ph = rnd() * 6.28; p.down = 0;
+        p.v0 = 6 + 8.5 * p.skill; p.v = p.v0; p.lam = 16 + 22 * p.skill + (p.kit ? 4 : 0);
+      }
+      const t = w.trails[p.tr];
+      if (p.down > 0) { p.down -= dt; p.lean = 0; if (p.down <= 0) p.v = 2; continue; }
+      p.amp = Math.min(t.width * 0.3, 3 + 7 * (1 - 0.5 * p.skill));
+      let want = p.v0 * (t.diff >= 2 ? 0.8 : 1);
+      const rdx = r.x - p.x, rdz = r.z - p.z, rd = Math.hypot(rdx, rdz), hx = Math.sin(p.yaw), hz = -Math.cos(p.yaw);
+      if (rd < 16 && rdx * hx + rdz * hz > 0) want = Math.min(want, Math.max(2, r.speed * 0.85));      // do not run the rider down
+      p.v += clamp(want - p.v, -6 * dt, 3 * dt);
+      p.s += p.v * dt; p.ph += 6.2832 * p.v / p.lam * dt;
+      if (p.s >= t.len - 2) {
+        const nx = nextTrails(w, t);
+        if (!nx.length) { p.on = false; continue; }
+        const q = nx[Math.floor(rnd() * nx.length)]; p.tr = q.idx; p.s = q.s + 2; continue;
+      }
+      pointAt(t, p.s, CP);
+      p.off = p.amp * Math.sin(p.ph);
+      p.x = CP.x - CP.dz * p.off; p.z = CP.z + CP.dx * p.off; p.y = w.height(p.x, p.z);
+      const lat = p.amp * Math.cos(p.ph) * 6.2832 / p.lam;            // sideways metres per metre down the trail
+      p.yaw = Math.atan2(CP.dx - CP.dz * lat, -(CP.dz + CP.dx * lat)); p.lean = clamp(-Math.sin(p.ph) * (0.35 + 0.5 * p.skill), -1, 1);
+      if (rd > 740) { p.on = false; continue; }
+      if (rd < 1.05 && Math.abs(r.y - p.y) < 1.8 && !r.crash) {
+        const rel = Math.hypot(r.vx - hx * p.v, r.vz - hz * p.v);
+        if (rel > 3.5) { p.down = 3.2; p.v = 0; hit = p; }
+        else { const k = (1.05 - rd) / (rd || 1); r.x += rdx * k; r.z += rdz * k; }
+      }
+    }
+    if (hit && !r.crash) { r.crash = { t: 0, speed: r.speed }; r.stats.falls++; r.vx = r.vy = r.vz = 0; r.air = false; return "crash"; }
+    return null;
+  }
+
+  // ------------------------------------------------------------------ the snowcat
+  // A rider near a parked groomer can leave their skis and drive it. It is a tracked machine: it turns
+  // on the spot, climbs anything it is pointed at (slower as it steepens), and stops at trees, buildings
+  // and the edge of the map. inp: lean steers, gas is -1..1. Its heading uses the rider's convention
+  // (forward is sin yaw, -cos yaw); the parked prop's yaw is the model's, which is the other way round.
+  // Driving up is worth points: so much for every CAT.step metres of new height, and more at a lift's top.
+  const CAT = { near: 45, max: 7.5, rev: 3.2, accel: 2.6, turn: 0.95, r: 4, step: 10, pts: 120, top: 1000, topR: 55 };
+  function createCat(w, p) { const y = w.height(p.x, p.z); return { prop: p, x: p.x, z: p.z, y, yaw: -p.yaw, speed: 0, tread: 0, grade: 0, high: y, climbed: 0, tops: new Set(), blocked: false }; }
+  function stepCat(w, c, inp, dt, sc) {
+    const gas = clamp(inp.gas || 0, -1, 1), fx = Math.sin(c.yaw), fz = -Math.cos(c.yaw);
+    c.grade = (w.height(c.x + fx * 2.5, c.z + fz * 2.5) - w.height(c.x - fx * 2.5, c.z - fz * 2.5)) / 5;        // rise over run, the way it faces
+    const want = gas > 0 ? gas * CAT.max * clamp(1 - c.grade * 1.1, 0.4, 1.2) : gas * CAT.rev;
+    c.speed += clamp(want - c.speed, -CAT.accel * 2 * dt, CAT.accel * dt);
+    c.yaw = wrapPi(c.yaw + clamp(inp.lean || 0, -1, 1) * CAT.turn * dt);
+    const nx = c.x + Math.sin(c.yaw) * c.speed * dt, nz = c.z - Math.cos(c.yaw) * c.speed * dt;
+    let ok = w.inBounds(nx, nz, 12) && !w.treeHit(nx, nz, 2.4) && !w.obstHit(nx, nz, 2.2);        // lift towers and fences stop it too
+    if (ok) for (const p of w.props) if (p !== c.prop && Math.hypot(nx - p.x, nz - p.z) < p.r + CAT.r && Math.hypot(nx - p.x, nz - p.z) < Math.hypot(c.x - p.x, c.z - p.z)) { ok = false; break; }
+    c.blocked = !ok && Math.abs(c.speed) > 0.05;
+    if (ok) { c.tread += c.speed * dt; c.x = nx; c.z = nz; } else c.speed = 0;
+    c.y = w.height(c.x, c.z);
+    c.prop.x = c.x; c.prop.z = c.z; c.prop.y = c.y; c.prop.yaw = -c.yaw;
+    if (c.y > c.high) {
+      c.climbed += c.y - c.high; c.high = c.y;
+      if (sc) while (c.climbed >= CAT.step) { c.climbed -= CAT.step; award(sc, CAT.pts, "Snowcat climb", { cat: true }); }
+    }
+    if (sc) { sc.hold = Math.max(sc.hold, 1); for (const l of w.lifts) if (l.ridable && !c.tops.has(l.idx) && Math.hypot(l.top.x - c.x, l.top.z - c.z) < CAT.topR) { c.tops.add(l.idx); award(sc, CAT.top, "Snowcat to the top of " + l.name, { cat: true }); } }
+    return c;
+  }
+  const nearCat = (w, x, z) => { let best = null, bd = CAT.near; for (const p of w.props) if (p.kind === "cat") { const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = p; } } return best; };
+
+  // ------------------------------------------------------------------ the run's score
+  // Points for the things a run is made of: air, speed, linked turns, close calls with trees and other
+  // skiers, and trails ridden top to bottom. Each one also raises a multiplier, which falls back to 1
+  // after a quiet spell or a wipeout. stepScore leaves what happened in sc.events for the page to show.
+  const SCORE = { hold: 8, step: 0.5, max: 5, bands: [[13.41, 30, 150], [17.88, 40, 300], [22.35, 50, 500], [26.82, 60, 800]], trail: [150, 300, 600, 1000], ridden: 0.75, named: 0.6 };
+  function createScore() { return { total: 0, mult: 1, best: 1, hold: 0, events: [], band: 0, carves: 0, side: 0, sideT: 0, crashed: false, tree: null, treeCool: 0, near: new Set(), prog: new Map(), done: [], tick: 0 }; }
+  function award(sc, pts, label, more) {
+    const got = Math.max(10, Math.round(pts * sc.mult / 10) * 10), e = { label, pts: got, mult: sc.mult };
+    if (more) Object.assign(e, more);
+    sc.total += got; sc.events.push(e); sc.mult = Math.min(SCORE.max, sc.mult + SCORE.step); sc.best = Math.max(sc.best, sc.mult); sc.hold = SCORE.hold;
+    return e;
+  }
+  function stepScore(w, r, sc, dt, crowd) {
+    if (r.crash) {
+      if (!sc.crashed) { sc.crashed = true; if (sc.mult > 1) sc.events.push({ label: "Combo lost", pts: 0, lost: true }); sc.mult = 1; sc.hold = 0; sc.carves = 0; sc.side = 0; sc.tree = null; sc.near.clear(); }
+      return sc;
+    }
+    sc.crashed = false;
+    if (sc.hold > 0 && (sc.hold -= dt) <= 0) sc.mult = 1;
+    const ld = r.landed;                    // air, and how it was landed
+    if (ld && !ld.scored) { ld.scored = true; if (ld.t >= 0.6) { const clean = ld.impact < 6; award(sc, 250 * ld.t + (clean ? 100 : 0), (ld.t > 2 ? "Huge air" : ld.t > 1.2 ? "Big air" : "Air") + (clean ? ", clean landing" : "")); } if (ld.trick) award(sc, trickPoints(ld.trick), trickName(ld.trick), { trick: true }); }
+    while (sc.band < SCORE.bands.length && r.speed >= SCORE.bands[sc.band][0]) { award(sc, SCORE.bands[sc.band][2], SCORE.bands[sc.band][1] + " mph"); sc.band++; }
+    sc.sideT += dt;                         // linked turns: edge to edge without a long pause
+    if (!r.air && r.speed > 7 && Math.abs(r.lean) > 0.45) {
+      const sd = r.lean > 0 ? 1 : -1;
+      if (sd !== sc.side) { if (sc.side && sc.sideT < 4) { sc.carves++; if (sc.carves % 4 === 0) award(sc, Math.min(300, 100 + 10 * sc.carves), sc.carves + " linked turns"); } else sc.carves = 0; sc.side = sd; sc.sideT = 0; }
+    } else if (sc.sideT > 4) { sc.carves = 0; sc.side = 0; }
+    sc.treeCool -= dt;                      // a tree passed within arm's reach, at speed
+    if (!sc.tree && !r.air && r.speed > 9) { const t = w.treeHit(r.x, r.z, 2.3); if (t) sc.tree = { x: t.x, z: t.z }; }
+    if (sc.tree && Math.hypot(sc.tree.x - r.x, sc.tree.z - r.z) > 3.2) { if (sc.treeCool <= 0 && r.speed > 6) { award(sc, 100, "Tree close call"); sc.treeCool = 1.5; } sc.tree = null; }
+    if (crowd) for (let i = 0; i < crowd.list.length; i++) {      // and another skier overtaken closely
+      const p = crowd.list[i];
+      if (!p.on || p.down > 0) { sc.near.delete(i); continue; }
+      const d = Math.hypot(p.x - r.x, p.z - r.z);
+      if (d < 2.8 && Math.abs(p.y - r.y) < 2 && r.speed > p.v + 3) sc.near.add(i);
+      else if (d > 4.5 && sc.near.has(i)) { sc.near.delete(i); award(sc, 150, "Close pass"); }
+    }
+    if ((sc.tick -= dt) <= 0) {             // how much of the trail underfoot has been ridden
+      sc.tick = 0.2; const ti = r.trail, t = ti >= 0 ? w.trails[ti] : null;
+      if (t && !t.area && !r.air) {
+        const at = nearestOn(t, r.x, r.z).s; let p = sc.prog.get(ti);
+        if (!p) sc.prog.set(ti, p = { s0: at, s1: at, falls: r.stats.falls, done: false });
+        p.s0 = Math.min(p.s0, at); p.s1 = Math.max(p.s1, at);
+        if (!p.done && p.s1 - p.s0 >= SCORE.ridden * t.len) {
+          p.done = true; sc.done.push(ti);
+          const clean = r.stats.falls === p.falls;
+          if (t.name) award(sc, SCORE.trail[t.diff] * (t.mogul || t.glade || t.park ? 1.5 : 1) * clamp(t.len / 400, 0.25, 1.5) * (clean ? 1 : 0.5), (clean ? "Clean run: " : "") + t.name, { trail: ti });
+          else sc.events.push({ trail: ti, pts: 0, quiet: true });
+        }
+      }
+    }
+    return sc;
+  }
+  // The trails to collect: every name, with the pieces the map draws it in. A name counts as ridden
+  // once most of its length has been (done: a Set of trail indices).
+  function trailList(w) {
+    if (w.named) return w.named;
+    const m = new Map();
+    for (const t of w.trails) if (t.name && !t.area) { let o = m.get(t.name); if (!o) m.set(t.name, o = { name: t.name, len: 0, idx: [], diff: t.diff }); o.len += t.len; o.idx.push(t.idx); }
+    return w.named = Array.from(m.values());
+  }
+  function riddenNames(w, done) {
+    return trailList(w).filter(o => { let l = 0; for (const i of o.idx) if (done.has(i)) l += w.trails[i].len; return l >= SCORE.named * o.len; }).map(o => o.name);
+  }
+
+  return { CAT, createCat, stepCat, nearCat, TRICK, trickAir, trickName, trickPoints, SCORE, createScore, stepScore, trailList, riddenNames, CABIN, BOOST, eatWaffle, createCrowd, stepCrowd, chairPose, chairU, startLift, stepLift, CHAIR_SPEED, CABLE_HALF, SEAT_DROP, SURFACE, createWorld, createRider, stepRider, autopilot, dropIn, hash2, vnoise, clamp, lerp, smooth, wrapPi, KIT, G, MASK_CELL, TREE_CELL, TREE_FILL, WIDTH, DIFF_NAME, CRASH_TIME };
+});

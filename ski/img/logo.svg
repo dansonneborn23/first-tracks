@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="512" viewBox="0 0 1024 512">
+<path d="M70 330 L250 110 L330 205 L395 140 L560 330 Z" fill="#1d3557"/>
+<path d="M250 110 L205 165 L240 185 L262 160 L290 190 L312 183 Z M395 140 L362 174 L392 190 L412 172 L436 188 Z" fill="#fff"/>
+<path d="M60 372 C260 330 420 410 620 362 S900 330 964 356" fill="none" stroke="#e63946" stroke-width="16" stroke-linecap="round"/>
+<path d="M60 408 C260 366 420 446 620 398 S900 366 964 392" fill="none" stroke="#e63946" stroke-width="16" stroke-linecap="round"/>
+<text x="590" y="205" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="104" fill="#1d3557">FIRST</text>
+<text x="590" y="305" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="104" fill="#1d3557">TRACKS</text>
+</svg>
