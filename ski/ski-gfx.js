@@ -147,9 +147,9 @@
       if (bare) R = 0.3 + 0.17 * ht * smoothstep(0.2, 0.55, vH / ht) * (1.05 - vH / ht);
       if (r > R) discard;
       if (bare) {                                    // a haze of grey twigs round a pale trunk
-        if (r > 0.3 && vn(vW.xz * 2.6 + vH * 1.7 + s * 30.) < 0.56) discard;
+        if (r > 0.3 && vn(vW.xz * 3.4 + vH * 1.7 + s * 30.) < 0.63) discard;
         float shb = texture2D(uShade, shadeUV(vW.xz)).r;
-        vec3 cb = mix(vec3(0.19, 0.16, 0.15), vec3(0.5, 0.49, 0.47), step(r, 0.3) * uBark) * (uSunCol * 0.3 * shb + uAmb * 0.8);
+        vec3 cb = mix(vec3(0.075, 0.068, 0.072), vec3(0.5, 0.49, 0.47), step(r, 0.3) * uBark) * (uSunCol * 0.3 * shb + uAmb * 0.8);
         gl_FragColor = vec4(fog(cb, vW), 1.); return;
       }
       vec3 N = normalize(vec3(d / max(r, 0.01) * 0.8, 0.6).xzy);
@@ -182,22 +182,25 @@
     }`;
   const TREE_FS = GL_COMMON + `
     varying vec3 vW; varying vec3 vN; varying vec2 vAux; varying float vS; varying vec3 vL; varying float vSp;
-    uniform float uTreeSnow; uniform float uBark;
+    uniform float uTreeSnow; uniform float uBark; uniform sampler2D uTwig;
     void main() {
       vec3 N = normalize(vN);
       float sh = texture2D(uShade, shadeUV(vW.xz)).r;
       vec3 col;
       if (vAux.x > 1.5) {                             // the fine twigs of a bare crown
-        float hr = length(vL.xz), ta = atan(hr, vL.y - 0.3), tr = length(vec2(hr, vL.y - 0.3));
-        float wide = 0.05 + clamp(distance(cameraPosition, vW) * 0.0016, 0., 0.14);
-        float l1 = abs(fract(ta * 6. + vn(vec2(ta * 4. + vS * 9., tr * 7.)) * 1.3 + vAux.y * 3.) - 0.5);
-        float l2 = abs(fract(ta * 15. + vn(vec2(ta * 9. + 4., tr * 13. + vS * 5.)) * 1.6) - 0.5);
-        if ((l1 > wide || tr < 0.08) && (l2 > wide * 0.8 || tr < 0.2) || tr > 0.36 + 0.06 * vn(vec2(ta * 5., vS * 7.))) discard;
-        col = vec3(0.2, 0.165, 0.15) * (uSunCol * 0.5 * sh + uAmb * 0.8);
+        float th = vAux.y / 0.3 * 1.0472 + 0.3;       // which of the three sheets this is, so its own width can be measured
+        float u = (vL.x * cos(th) - vL.z * sin(th)) / 0.8 + 0.5, v = (vL.y - 0.14) / 0.86;
+        if (fract(vS * 5.3 + vAux.y) > 0.5) u = 1. - u;
+        float a = texture2D(uTwig, vec2((clamp(u, 0.01, 0.99) + step(0.5, fract(vS * 3.7 + vAux.y * 1.9))) * 0.5, v)).r;
+        // close up the twigs are cut clean; farther off, where each is finer than a pixel, they thin to a haze
+        float far = smoothstep(18., 60., distance(cameraPosition, vW));
+        float cut = mix(0.4, 0.07 + 0.5 * fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453), far);
+        if (a < cut) discard;
+        col = mix(vec3(0.05, 0.043, 0.042), vec3(0.085, 0.076, 0.08), smoothstep(0.35, 0.95, v)) * (uSunCol * 0.55 * sh + uAmb * 0.8);
       } else if (vAux.x < -1.5) {                     // bark: white birch or aspen with dark scars, or grey maple
         float white = max(uBark, step(vS, 0.45));
         float scar = step(0.7, vn(vec2(atan(vL.z, vL.x) * 2.5 + vS * 9., vL.y * 70.)));
-        vec3 bark = mix(vec3(0.24, 0.2, 0.18) * (0.8 + 0.4 * vn(vL.xy * 60.)), mix(vec3(0.8, 0.79, 0.74), vec3(0.12, 0.11, 0.1), scar * 0.8), white);
+        vec3 bark = mix(vec3(0.13, 0.11, 0.1) * (0.8 + 0.4 * vn(vL.xy * 60.)), mix(vec3(0.8, 0.79, 0.74), vec3(0.12, 0.11, 0.1), scar * 0.8), white);
         bark = mix(bark, vec3(0.9, 0.93, 0.97), smoothstep(0.5, 0.9, N.y) * 0.8 * uTreeSnow);
         col = bark * (uSunCol * clamp((dot(N, uSun) + 0.3) / 1.3, 0., 1.) * sh + uAmb * 0.75);
       } else if (vAux.x < -0.5) col = (vSp > 1.5 ? vec3(0.17, 0.12, 0.09) : vec3(0.16, 0.11, 0.08)) * (uSunCol * max(dot(N, uSun), 0.) * sh * 0.7 + uAmb * 0.7);
@@ -385,7 +388,7 @@
       const m = [0, y, 0].map((v, k) => v + (e[k] - v) * 0.55);
       limb(m[0], m[1], m[2], az + 0.8, 1.0, len * 0.55, 0.004, 0.0015); limb(e[0], e[1], e[2], az - 0.7, 1.1, len * 0.5, 0.003, 0.001);
     }
-    for (let i = 0; i < 3; i++) { const g = new T.PlaneGeometry(0.62, 0.66); g.translate(0, 0.66, 0); g.rotateY(i * Math.PI / 3 + 0.3); parts.push({ geo: g, aux: [2, i * 0.3] }); }
+    for (let i = 0; i < 3; i++) { const g = new T.PlaneGeometry(0.8, 0.86); g.translate(0, 0.57, 0); g.rotateY(i * Math.PI / 3 + 0.3); parts.push({ geo: g, aux: [2, i * 0.3] }); }
     const m = merge(parts), g = new T.InstancedBufferGeometry();
     for (const k of ["position", "normal", "aux"]) g.setAttribute(k, m.attributes[k]);
     return g;
@@ -455,6 +458,24 @@
     const cv = document.createElement("canvas"); cv.width = w; cv.height = h; draw(cv.getContext("2d"), w, h);
     const t = new T.CanvasTexture(cv); t.encoding = T.sRGBEncoding; t.anisotropy = 4; return t;
   }
+  // Two bare crowns, drawn white on black: a short trunk forking again and again into fine twigs. The
+  // tree shader lays one on each of a hardwood's crossed sheets and cuts it out by its brightness.
+  function twigTex() {
+    const t = canvasTex(1024, 512, (c) => {
+      c.fillStyle = "#000"; c.fillRect(0, 0, 1024, 512); c.strokeStyle = "#fff"; c.lineCap = "round";
+      let seed = 11; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+      const br = (x, y, a, len, w, d) => {
+        const x2 = x + Math.sin(a) * len, y2 = y - Math.cos(a) * len;
+        c.lineWidth = w; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + Math.sin(a + 0.25 * (rnd() - 0.5)) * len * 0.5, y - Math.cos(a) * len * 0.5, x2, y2); c.stroke();
+        if (d <= 0) return;
+        const n = d > 4 ? 3 : 2 + (rnd() < 0.5 ? 1 : 0);
+        for (let i = 0; i < n; i++) br(x2, y2, a * 0.8 + ((i + 0.5) / n - 0.5) * 1.5 + (rnd() - 0.5) * 0.5, len * (0.6 + 0.22 * rnd()), Math.max(1.1, w * 0.6), d - 1);
+        if (d > 1 && d < 5) br(x + (x2 - x) * 0.55, y + (y2 - y) * 0.55, a + (rnd() < 0.5 ? -1 : 1) * (0.7 + 0.4 * rnd()), len * 0.55, Math.max(1.1, w * 0.45), d - 2);
+      };
+      for (let v = 0; v < 2; v++) { c.save(); c.beginPath(); c.rect(v * 512 + 4, 0, 504, 512); c.clip(); br(v * 512 + 256, 512, 0, 118, 10, 6); c.restore(); }
+    });
+    t.encoding = T.LinearEncoding; return t;
+  }
   function drawSymbol(g, d, x, y, s) {   // the rating mark: green circle, blue square, black diamond(s)
     const dia = (cx) => { g.beginPath(); g.moveTo(cx, y - s); g.lineTo(cx + s * 0.78, y); g.lineTo(cx, y + s); g.lineTo(cx - s * 0.78, y); g.closePath(); g.fillStyle = "#0b0b0d"; g.fill(); g.lineWidth = s * 0.14; g.strokeStyle = "#fff"; g.stroke(); };
     if (d === 0) { g.beginPath(); g.arc(x, y, s * 0.86, 0, 7); g.fillStyle = "#1fa24a"; g.fill(); g.lineWidth = s * 0.12; g.strokeStyle = "#fff"; g.stroke(); }
@@ -482,7 +503,7 @@
       uFogCol: { value: new T.Vector3(0.7, 0.8, 0.9) }, uFogDen: { value: 0.0001 }, uTrackK: { value: 1 }, uMaskT: { value: new T.Vector4() }, uShadeT: { value: new T.Vector4() },
       uBounds: { value: new T.Vector4() }, uMask: { value: null }, uShade: { value: null },
       uPatch: { value: new T.Vector3(0, 0, PATCH_HALF) }, uTreeC: { value: new T.Vector3(1e9, 1e9, TREE_R) }, uTreeline: { value: 1e6 }, uGlit: { value: 1 }, uTime: { value: 0 }, uTreeSnow: { value: 0.7 },
-      uForest: { value: new T.Vector4(0, 1, 0, 0) }, uPine: { value: 0 }, uBark: { value: 0 },
+      uForest: { value: new T.Vector4(0, 1, 0, 0) }, uPine: { value: 0 }, uBark: { value: 0 }, uTwig: { value: twigTex() },
     };
     const shader = (vs, fs, extra, opts) => new T.ShaderMaterial(Object.assign({ vertexShader: vs, fragmentShader: fs, uniforms: Object.assign({}, U, extra || {}) }, opts || {}));
 
@@ -821,6 +842,7 @@
     g.seatCat = (prop) => { const c = wd && wd.cats.find(o => o.prop === prop); if (c) seatCat(c, prop.x, prop.z, prop.yaw); };
     g.stationInfo = () => ({ unloads: wd ? wd.unloads : 0, deckTris: wd ? wd.deckTris : 0 });
     g.view = "eye"; g.setView = (v) => { g.view = v === "aerial" ? "aerial" : "eye"; av.init = false; U.uTrackK.value = g.view === "aerial" ? 0.8 : 1; };
+    g.meInfo = () => ({ on: me.visible, q: me.quaternion.toArray(), gq: gear.quaternion.toArray(), y: me.position.y });
     g.viewInfo = () => ({ view: g.view, on: av.on, me: me.visible, up: camera.position.y - (g.rider ? g.rider.y : 0), hands: hands.visible, tracks: tracks.map(t => t.next), trackN: TRACK_N });
     g.chaseInfo = () => ({ k: cam.chase, me: me.visible, kit: meKit.ski.visible ? "ski" : "board", legs: legs[0].shin.visible });
     const tmpE = new T.Euler(), tmpC = new T.Color(), pose = { x: 0, y: 0, z: 0, rot: 0, s: 0, up: true };
@@ -1721,14 +1743,15 @@
     // and slow soft puffs of powder that hang behind it. Braking throws it forward instead.
     function emitSpray(r, dt) {
       const P = sp;
-      const amount = r.crash || r.lift ? 0 : r.spray * Math.min(1, r.speed / 6);
-      P.acc += amount * 2600 * dt;
+      const puff = r.crash && r.crash.t < 0.75 ? 1 - r.crash.t / 0.75 : 0;               // a fall throws up a cloud
+      const amount = r.lift ? 0 : r.crash ? puff : r.spray * Math.min(1, r.speed / 6);
+      P.acc += amount * (puff ? 900 : 2600) * dt;
       const fx = Math.sin(r.yaw), fz = -Math.cos(r.yaw), rx = -fz, rz = fx;
       const out = r.brake > 0.3 ? 0 : (r.lean > 0 ? -1 : 1), pow = 0.55 + (1 - r.groom) * 0.9, wide = r.kit === "ski" ? 0.3 : 0.5;
       let budget = 140;
       while (P.acc >= 1 && budget-- > 0) {
         P.acc -= 1; const i = P.next; P.next = (P.next + 1) % SPRAY;
-        const mist = Math.random() < 0.18, along = 0.5 + Math.random() * 2.6, side = -out * wide * 0.5 + (Math.random() - 0.5) * 0.25;
+        const mist = Math.random() < (puff ? 0.5 : 0.18), along = puff ? Math.random() * 1.6 - 0.8 : 0.5 + Math.random() * 2.6, side = -out * wide * 0.5 + (Math.random() - 0.5) * 0.25;
         P.pos[3 * i] = r.x + fx * along + rx * side; P.pos[3 * i + 1] = r.y + 0.03 + Math.random() * 0.06 - along * (r.nx * fx + r.nz * fz) / Math.max(0.3, r.ny); P.pos[3 * i + 2] = r.z + fz * along + rz * side;
         const fan = Math.pow(Math.random(), 0.6), k = (1.2 + 6.5 * fan) * (0.35 + amount) * pow * (mist ? 0.45 : 1), sgn = out || (Math.random() < 0.5 ? -1 : 1);
         P.vel[3 * i] = r.vx * (mist ? 0.55 : 0.86) + rx * sgn * k + (Math.random() - 0.5) * 0.9 + fx * r.brake * 3;
@@ -1826,30 +1849,54 @@
       gear.visible = true; gear.scale.setScalar(1); gear.quaternion.copy(meQ); gear.position.set(0, -ME_MID + 0.02, r.kit === "ski" ? -0.1 : -0.25).applyQuaternion(meQ).add(me.position);
       boardMesh.rotation.z = skiL.rotation.z = skiR.rotation.z = 0; boardMesh.position.y = skiL.position.y = skiR.position.y = 0; skiL.position.z = skiR.position.z = 0;
     }
+    // A fall, as the body goes: over forwards once and on to the snow, lying there, then up again.
+    // flip is the turn about the side-to-side axis; mid is how high the middle of the body is.
+    function crashPose(t) {
+      const down = C.smooth(0, 0.9, t), up = C.smooth(C.CRASH_TIME - 0.8, C.CRASH_TIME - 0.1, t);
+      return { flip: Math.PI * (2.5 * down - 0.5 * up), mid: C.lerp(C.lerp(ME_MID, 0.24, down), ME_MID, up) + 0.55 * Math.sin(Math.PI * Math.min(1, down * 1.6)) * (1 - down) };
+    }
+    // A wipeout is watched from outside: the view steps back up the hill and to one side, and the rider's
+    // whole figure goes over in the snow and gets up, before the view returns to their eyes.
+    function crashCamera(r, dt) {
+      const w = g.world, t = r.crash.t, fx = Math.sin(r.yaw), fz = -Math.cos(r.yaw), P = crashPose(t);
+      const k = C.smooth(0, 0.3, t) * (1 - C.smooth(C.CRASH_TIME - 0.4, C.CRASH_TIME, t));
+      const bx = r.x - fx * 4.4 - fz * 1.9, bz = r.z - fz * 4.4 + fx * 1.9;
+      camera.position.lerp(tmpP.set(bx, Math.max(r.y + 1.9, w.height(bx, bz) + 1.2), bz), k);
+      camT.position.copy(camera.position); camT.up.set(0, 1, 0); camT.lookAt(tmpV.set(r.x, r.y + 0.55, r.z)); camera.quaternion.slerp(camT.quaternion, k);
+      const out = k > 0.2; me.visible = out; gear.visible = out; hands.visible = false; if (!out) return;
+      showLegs(false); meKit.ski.visible = r.kit === "ski"; meKit.board.visible = r.kit !== "ski";
+      meQ.setFromAxisAngle(T.Object3D.DefaultUp, -r.yaw); meQ.multiply(meQ2.setFromAxisAngle(AX, P.flip));
+      me.position.set(r.x, r.y + P.mid + 0.05, r.z); me.quaternion.copy(meQ);
+      gear.scale.setScalar(1); gear.quaternion.copy(meQ); gear.position.set(0, -ME_MID + 0.02, r.kit === "ski" ? -0.1 : -0.25).applyQuaternion(meQ).add(me.position);
+      boardMesh.rotation.z = skiL.rotation.z = skiR.rotation.z = 0; boardMesh.position.y = skiL.position.y = skiR.position.y = 0; skiL.position.z = skiR.position.z = 0;
+      boardMesh.updateMatrix(); skiL.updateMatrix(); skiR.updateMatrix();
+    }
     // The view from above: the camera rides high behind the rider, looking down the way they are going,
     // and turns slowly, so linked turns swing across the picture and the tracks trail back up the hill.
     // The whole figure is shown, leaning with the turn, low in a tuck, turning over in a fall.
-    const av = { dx: 0, dz: -1, p: new T.Vector3(), l: new T.Vector3(), init: false, on: false }, AZ = new T.Vector3(0, 0, 1);
+    const av = { dx: 0, dz: -1, p: new T.Vector3(), l: new T.Vector3(), init: false, on: false, up: 15, back: 10 }, AZ = new T.Vector3(0, 0, 1);
+    g.aerialAt = (up, back) => { av.up = up; av.back = back; };      // for close-up test pictures
     function aerialCamera(r, dt) {
       const w = g.world, hs = Math.hypot(r.vx, r.vz), dx = hs > 1.5 ? r.vx / hs : Math.sin(r.yaw), dz = hs > 1.5 ? r.vz / hs : -Math.cos(r.yaw);
       dt = dt > 0 ? Math.min(dt, 0.1) : 0;
       if (!av.init || av.dx !== av.dx || av.p.x !== av.p.x) { av.dx = dx; av.dz = dz; av.init = false; }
       const e = 1 - Math.exp(-dt * 1.5); av.dx += (dx - av.dx) * e; av.dz += (dz - av.dz) * e;
-      const al = Math.hypot(av.dx, av.dz) || 1, ax = av.dx / al, az = av.dz / al, cx = r.x - ax * 10, cz = r.z - az * 10;
-      tmpP.set(cx, Math.max(r.y + 15, w.height(cx, cz) + 10), cz); tmpV.set(r.x + ax * 5, r.y + 0.6, r.z + az * 5);
+      const al = Math.hypot(av.dx, av.dz) || 1, ax = av.dx / al, az = av.dz / al, cx = r.x - ax * av.back, cz = r.z - az * av.back;
+      tmpP.set(cx, Math.max(r.y + av.up, w.height(cx, cz) + Math.min(10, av.up)), cz); tmpV.set(r.x + ax * 5, r.y + 0.6, r.z + az * 5);
       if (!av.init || av.p.distanceToSquared(tmpP) > 2500) { av.p.copy(tmpP); av.l.copy(tmpV); av.init = true; }
       av.p.lerp(tmpP, 1 - Math.exp(-dt * 4)); av.l.lerp(tmpV, 1 - Math.exp(-dt * 9));
       camera.position.copy(av.p); camera.up.set(0, 1, 0); camera.lookAt(av.l);
       if (camera.fov !== 54) { camera.fov = 54; camera.updateProjectionMatrix(); }
       finalM.uniforms.uBlur.value = 0; finalM.uniforms.uFlash.value = 0;
       me.visible = true; hands.visible = false; showLegs(false); meKit.ski.visible = r.kit === "ski"; meKit.board.visible = r.kit !== "ski";
-      const tk = r.air ? r.trick : null, flip = r.crash ? 2 * Math.PI * C.smooth(0, 0.95, r.crash.t) : tk ? tk.flip : 0, lean = r.air || r.crash ? 0 : r.lean;
+      const tk = r.air ? r.trick : null, fall = r.crash ? crashPose(r.crash.t) : null, flip = fall ? fall.flip : tk ? tk.flip : 0, lean = r.air || r.crash ? 0 : r.lean;
       meQ.setFromAxisAngle(T.Object3D.DefaultUp, r.air ? -Math.atan2(dx, -dz) : -r.yaw);
       if (flip) meQ.multiply(meQ2.setFromAxisAngle(AX, flip)); if (tk) meQ.multiply(meQ2.setFromAxisAngle(T.Object3D.DefaultUp, -tk.spin));
       if (lean) meQ.multiply(meQ2.setFromAxisAngle(AZ, -lean * 0.5));
       meIn.scale.y = 1 - 0.16 * (r.tuck || 0);
       // on the snow it turns about its feet; in the air and in a fall, about its middle
-      if (r.air || r.crash) me.position.set(r.x, r.y + ME_MID + 0.05, r.z); else me.position.set(0, ME_MID, 0).applyQuaternion(meQ).add(tmpP.set(r.x, r.y + 0.05, r.z));
+      if (r.air || r.crash) me.position.set(r.x, r.y + (fall ? fall.mid : ME_MID) + 0.05, r.z); else me.position.set(0, ME_MID, 0).applyQuaternion(meQ).add(tmpP.set(r.x, r.y + 0.05, r.z));
+      me.quaternion.copy(meQ);                                  // the body turns, leans and falls with the board
       gear.visible = true; gear.scale.setScalar(1); gear.quaternion.copy(meQ); gear.position.set(0, -ME_MID + 0.02, r.kit === "ski" ? -0.1 : -0.25).applyQuaternion(meQ).add(me.position);
       boardMesh.rotation.z = skiL.rotation.z = skiR.rotation.z = 0; boardMesh.position.y = skiL.position.y = skiR.position.y = 0; skiL.position.z = skiR.position.z = 0;
       boardMesh.updateMatrix(); skiL.updateMatrix(); skiR.updateMatrix();
@@ -1876,12 +1923,6 @@
       const lean = r.lean, rx = -fz, rz = fx;
       let ty = r.y + eyeH * (1 - 0.13 * Math.abs(lean) - 0.09 * r.tuck) - Math.min(0.5, r.impact * 0.05);
       let px = r.x + rx * lean * 0.38, pz = r.z + rz * lean * 0.38, flash = 0, pitch = 0, rollAdd = 0;
-      if (r.crash) {
-        const t = r.crash.t;
-        ty = r.y + C.lerp(eyeH, 0.42, C.smooth(0, 0.55, t)) + (eyeH - 0.42) * C.smooth(C.CRASH_TIME - 0.6, C.CRASH_TIME, t);
-        pitch = -2 * Math.PI * C.smooth(0, 0.95, t); rollAdd = Math.sin(t * 8) * 0.6 * (1 - C.smooth(0.5, 1.1, t));
-        flash = C.smooth(0.2, 0.55, t) * (1 - C.smooth(1.0, 2.3, t)) * 0.85;
-      }
       if (r.speed < 1 && !r.crash) ty += Math.sin(time * 1.7) * 0.008;                       // breathing, standing still
       cam.y += (ty - cam.y) * (1 - Math.exp(-dt * (r.crash ? 9 : C.lerp(16, 5.5, Math.min(1, r.bump * 1.5)))));   // in the bumps the legs take it, not the head
       cam.y = Math.max(cam.y, w.height(px, pz) + 0.35);
@@ -1924,7 +1965,7 @@
           h.rotation.set(0.25 - 0.3 * Math.max(0, inside), s * -0.5, s * (-0.2 - 0.35 * inside));
         } else if (s < 0) {                                    // snowboard, left foot forward: the leading arm points down the hill
           const heel = Math.max(0, -lean), toe = Math.max(0, lean);
-          h.position.set(-0.3 - 0.1 * heel + 0.05 * toe, -0.5 - 0.12 * heel + 0.05 * toe + bob - 0.06 * r.tuck, -0.86 + 0.08 * heel);
+          h.position.set(-0.46 - 0.1 * heel + 0.05 * toe, -0.56 - 0.12 * heel + 0.05 * toe + bob - 0.06 * r.tuck, -0.86 + 0.08 * heel);
           h.rotation.set(0.3 - 0.2 * heel, 0.16, 0.35 + 0.25 * lean);
         } else if (g.waffle) {                                 // holding a waffle up for a bite
           h.position.set(0.2, -0.3 + bob, -0.46); h.rotation.set(0.9, -0.5, -0.2);
@@ -1934,7 +1975,8 @@
           h.rotation.set(0.5 - 0.3 * toe, -1.15, -0.5 - 0.3 * toe);
         }
       }
-      if (g.view === "aerial" && !g.menu) { av.on = true; cam.chase = 0; aerialCamera(r, dt); } else { av.init = false; chaseCamera(r, dt); }
+      if (g.view === "aerial" && !g.menu) { av.on = true; cam.chase = 0; aerialCamera(r, dt); }
+      else { av.init = false; if (r.crash && !g.menu) { cam.chase = 0; crashCamera(r, dt); } else chaseCamera(r, dt); }
     }
 
     const sunS = new T.Vector3();

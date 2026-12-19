@@ -852,7 +852,9 @@
       if (ride.to >= OFF_S) ride.done = true;
       return ride;
     }
-    cam.x = ex; cam.y = ey; cam.z = ez; cam.yaw = ride.yawUp + clamp(look || 0, -1, 1) * 1.35 + sway; cam.pitch = -0.13;
+    // look: a number (-1..1, a glance to one side) or { yaw, pitch } in radians, which may be all the way round
+    const lk = look && typeof look === "object" ? look : null;
+    cam.x = ex; cam.y = ey; cam.z = ez; cam.yaw = ride.yawUp + (lk ? lk.yaw || 0 : clamp(look || 0, -1, 1) * 1.35) + sway; cam.pitch = -0.13 + (lk ? lk.pitch || 0 : 0);
     if (ride.phase === "ride1") {
       ride.t1 += dt;
       // Sitting down. The rider moves off along the chair's own path, gathering speed evenly from a
@@ -865,7 +867,7 @@
         cam.x = V.x + (lx * vc + lz * vs) * a; cam.z = V.z + (-lx * vs + lz * vc) * a;
         cam.y = lerp(ride.sy, V.y - SEAT_DROP + SEAT_EYE, a) - 0.04 * Math.sin(Math.PI * tau);
       }
-      cam.yaw = lerpAngle(ride.syaw, cam.yaw, a); cam.pitch = lerp(ride.spitch, -0.13, a);
+      cam.yaw = lerpAngle(ride.syaw, cam.yaw, a); cam.pitch = lerp(ride.spitch, cam.pitch, a);
       ride.seat = a; ride.bar = smooth(2.2, 3.6, ride.t1);
       if (ride.t1 > 3.8) ride.phase = "ride2";
     }

@@ -69,6 +69,9 @@
     .art .glow { stroke: #fbbf24; stroke-width: 11; stroke-linecap: round; opacity: 0; } .art .core { stroke: #7a1012; stroke-width: 3.2; stroke-linecap: round; opacity: 0; }
     .art .top { fill: #fbbf24; stroke: #3b2a05; stroke-width: 2; opacity: 0; }
     .art text { font: 750 15px "Segoe UI", system-ui, sans-serif; fill: #8f1216; stroke: rgba(255, 255, 255, 0.95); stroke-width: 4.5px; paint-order: stroke; stroke-linejoin: round; text-anchor: middle; pointer-events: none; }
+    .art .here circle { fill: #38bdf8; stroke: #fff; stroke-width: 3; } .art .here .halo { fill: rgba(56, 189, 248, 0.28); stroke: rgba(255, 255, 255, 0.85); stroke-width: 2; animation: herepulse 1.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+    .art .here text { fill: #06283d; font-size: 16px; font-weight: 850; }
+    @keyframes herepulse { 0%, 100% { transform: scale(0.7); opacity: 1; } 50% { transform: scale(1.15); opacity: 0.55; } }
     .art .sel .glow, .art .sel .core, .art .sel .top { opacity: 1; } .art .sel text { font-weight: 850; font-size: 17px; fill: #5c0b0e; }
     .b-art { position: absolute; left: 14px; top: 14px; padding: 9px 15px; border-radius: 10px; border: 0; background: rgba(255, 255, 255, 0.94); color: #16202c; font: inherit; font-size: 14px; font-weight: 750; cursor: pointer; display: none; z-index: 2; }
     .side { position: absolute; right: 28px; top: 28px; bottom: 28px; width: 376px; display: flex; flex-direction: column; gap: 14px; }
@@ -107,7 +110,7 @@
     #ring b { position: absolute; left: 50%; top: -6px; width: 2px; height: 18px; margin-left: -1px; background: rgba(255, 255, 255, 0.6); }
     #hint { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); padding: 14px 24px; font-size: 18px; font-weight: 650; white-space: nowrap; opacity: 0; transition: opacity 0.6s; }
     #hint.show { opacity: 1; }
-    #wipe { position: absolute; left: 0; right: 0; top: 38%; text-align: center; font-size: 62px; font-weight: 900; letter-spacing: 0.12em; color: #0c2236; opacity: 0; transition: opacity 0.25s; }
+    #wipe { position: absolute; left: 0; right: 0; top: 17%; text-align: center; font-size: 62px; font-weight: 900; letter-spacing: 0.12em; color: #0c2236; opacity: 0; transition: opacity 0.25s; }
     #wipe.show { opacity: 0.9; }
     #base { position: absolute; left: 50%; bottom: 30px; transform: translate(-50%, 20px); width: min(680px, 80vw); padding: 18px 22px; pointer-events: none; opacity: 0; transition: opacity 0.35s, transform 0.35s; }
     #base.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
@@ -180,11 +183,11 @@
     #turn { display: none; position: fixed; inset: 0; z-index: 999; background: #0b1220; color: #e8eef6; align-items: center; justify-content: center; text-align: center; padding: 32px; font: 700 22px "Segoe UI", system-ui, sans-serif; line-height: 1.5; }
     @media (orientation: portrait) and (max-width: 820px) { #turn { display: flex; } }
   </style>
-  <script src="vendor/three.min.js?v=16791973a9"></script>
-  <script src="ski/ski-core.js?v=16791973a9"></script>
-  <script src="ski/ski-gear.js?v=16791973a9"></script>
-  <script src="ski/ski-gfx.js?v=16791973a9"></script>
-  <script src="ski/ski-audio.js?v=16791973a9"></script>
+  <script src="vendor/three.min.js?v=0e92165471"></script>
+  <script src="ski/ski-core.js?v=0e92165471"></script>
+  <script src="ski/ski-gear.js?v=0e92165471"></script>
+  <script src="ski/ski-gfx.js?v=0e92165471"></script>
+  <script src="ski/ski-audio.js?v=0e92165471"></script>
 </head>
 <body>
   <div id="turn">Turn your phone sideways<br>to ride First Tracks</div>
@@ -574,6 +577,7 @@ function drainScore() {                    // show what the run just earned, and
       if (C.riddenNames(world, ridden).length > before) toast(world.trails[e.trail].name + " ridden · " + riddenText(), 3600);
     }
     if (e.quiet) continue;
+    if (e.lost) audio.lost(); else audio.point(e.mult);
     const el = document.createElement("div"), box = $("#pops"); el.className = "pop" + (e.lost ? " lost" : "");
     if (!e.lost) { const b = document.createElement("b"); b.textContent = "+" + fmt(e.pts); el.appendChild(b); }
     el.appendChild(document.createTextNode(e.label));
@@ -612,6 +616,43 @@ const ART = { breckenridge: { src: "ski/img/breckenridge-map.jpg", w: 1458, h: 8
 // Both map screens open on the painting every time; the drawn map is a look, not a setting that sticks.
 // The map's frame is cut to the painting's own shape, so its border sits on the picture's edge.
 let artOn = true, artP = true;
+// Where a place on the mountain falls on the painting. A painted map is an artist's view, not a survey, so
+// this is worked out from what is known: each traced lift's two ends, on the snow and in the picture. One
+// straight-line rule (east, north and height to picture x and y) is fitted to all of them, then bent so
+// that it is exact at every lift end, each pulling on the places near it. Good to about a trail's width
+// near lifts, rougher far from any. skip leaves one lift out, to measure how far off it would be.
+function artPoints(a, skip) {
+  const P = [];
+  for (const l of world.lifts) { const q = a.lifts[l.name]; if (!q || l.name === skip) continue; P.push({ x: l.bottom.x, z: l.bottom.z, y: l.bottom.y, u: q[0], v: q[1] }, { x: l.top.x, z: l.top.z, y: l.top.y, u: q[q.length - 2], v: q[q.length - 1] }); }
+  return P;
+}
+function artFit(a, skip) {
+  const P = artPoints(a, skip), n = P.length; if (n < 4) return null;
+  const m = [0, 0, 0]; for (const p of P) { m[0] += p.x / n; m[1] += p.z / n; m[2] += p.y / n; }
+  const row = (p) => [(p.x - m[0]) / 1000, (p.z - m[1]) / 1000, (p.y - m[2]) / 300, 1];
+  const solve = (key) => {                 // least squares, held gently toward zero so a few lifts in a row cannot run wild
+    const A = [0, 1, 2, 3].map(() => [0, 0, 0, 0, 0]);
+    for (const p of P) { const r = row(p); for (let i = 0; i < 4; i++) { for (let j = 0; j < 4; j++) A[i][j] += r[i] * r[j]; A[i][4] += r[i] * p[key]; } }
+    for (let i = 0; i < 3; i++) A[i][i] += 0.02;
+    for (let i = 0; i < 4; i++) { let b = i; for (let k = i + 1; k < 4; k++) if (Math.abs(A[k][i]) > Math.abs(A[b][i])) b = k; [A[i], A[b]] = [A[b], A[i]]; for (let k = 0; k < 4; k++) if (k !== i) { const f = A[k][i] / A[i][i]; for (let j = i; j < 5; j++) A[k][j] -= f * A[i][j]; } }
+    return A.map((r, i) => r[4] / r[i]);
+  };
+  const cu = solve("u"), cv = solve("v"), lin = (p, c) => { const r = row(p); return r[0] * c[0] + r[1] * c[1] + r[2] * c[2] + c[3]; };
+  for (const p of P) { p.du = p.u - lin(p, cu); p.dv = p.v - lin(p, cv); }
+  return (x, z, y) => {
+    const q = { x, z, y }; let u = lin(q, cu), v = lin(q, cv), sw = 0, su = 0, sv = 0;
+    for (const p of P) { const d2 = (p.x - x) * (p.x - x) + (p.z - z) * (p.z - z) + 9 * (p.y - y) * (p.y - y), w = 1 / (d2 * Math.sqrt(d2) + 1); sw += w; su += w * p.du; sv += w * p.dv; }
+    return [u + su / sw, v + sv / sw];
+  };
+}
+function artAt(x, z) {
+  const a = ART[resortId]; if (!a) return null;
+  if (a.fitFor !== world) { a.fitFor = world; a.fit = artFit(a); }
+  if (!a.fit) return null;
+  const p = a.fit(x, z, world.height(x, z)); return [C.clamp(p[0], 12, a.w - 12), C.clamp(p[1], 12, a.h - 12)];
+}
+// how far off (in picture pixels) each lift's ends land when that lift is left out of the fit
+function artError(id) { const a = ART[id || resortId], out = []; for (const l of world.lifts) { if (!a.lifts[l.name]) continue; const f = artFit(a, l.name), q = a.lifts[l.name]; if (!f) continue; for (const [e, u, v] of [[l.bottom, q[0], q[1]], [l.top, q[q.length - 2], q[q.length - 1]]]) { const p = f(e.x, e.z, e.y); out.push(Math.hypot(p[0] - u, p[1] - v)); } } out.sort((x, y) => x - y); return { n: out.length, median: out[out.length >> 1], worst: out[out.length - 1], w: a.w }; }
 function frameArt(wrap, a) {
   const s = wrap.style; if (!a) { s.left = s.top = s.right = s.bottom = s.width = s.height = ""; return; }
   const vw = innerWidth, vh = innerHeight, W = vw - 402 - 0.16 * vw, H = 0.78 * vh, k = Math.min((W - 2) / a.w, (H - 2) / a.h), w = Math.round(a.w * k) + 2, h = Math.round(a.h * k) + 2;   // + the 1px border each side
@@ -631,6 +672,9 @@ function paintArt(name, want, sel, tap) {
     const ln = `points="${q.join(" ")}"`, ang = upright(Math.atan2(q[m + 3] - q[m + 1], q[m + 2] - q[m])) * 180 / Math.PI, mx = (q[m] + q[m + 2]) / 2, my = (q[m + 1] + q[m + 3]) / 2;
     return `<g class="alift${l.idx === sel ? " sel" : ""}"${tap ? ` data-lift="${l.idx}"` : ""}><polyline class="glow" ${ln}/><polyline class="core" ${ln}/><circle class="top" cx="${x1}" cy="${y1}" r="8"/><text transform="translate(${mx} ${my}) rotate(${ang.toFixed(1)}) translate(0 ${a.under && a.under.includes(l.name) ? 24 : -12})">${l.name}</text>${tap ? `<polyline class="hit" ${ln}/>` : ""}</g>`;
   }).join("");
+  // the pause screen marks roughly where the rider is on the painting ("Where am I?" has the exact place)
+  const at = !tap && rider && state === "paused" ? artAt(rider.x, rider.z) : null;
+  if (at) { const r = a.w / 110, left = at[0] > a.w * 0.8; el.lastChild.innerHTML += `<g class="here" transform="translate(${at[0].toFixed(1)} ${at[1].toFixed(1)})"><circle class="halo" r="${(r * 2.4).toFixed(1)}"/><circle r="${r.toFixed(1)}"/><text x="${left ? -r * 3 : r * 3}" y="5" style="text-anchor:${left ? "end" : "start"}">You are about here</text></g>`; }
 }
 function drawArt() { paintArt("lifts", artOn, liftSel, true); paintArt("pause", artP, lastLift, false); }
 function pickLift(i, scroll) {
@@ -656,7 +700,7 @@ const worlds = new Map(), KEEP = 3;
 function getWorld(id) {
   let p = worlds.get(id);
   if (!p) {
-    p = fetch("ski/data/" + id + ".json?v=16791973a9").then(r => r.json()).then(data => { const w = C.createWorld(data), W = { world: w, mini: buildMini(w), areas: buildAreas(w), labels: buildLabels(w), ready: true }; p.W = W; return W; });
+    p = fetch("ski/data/" + id + ".json?v=0e92165471").then(r => r.json()).then(data => { const w = C.createWorld(data), W = { world: w, mini: buildMini(w), areas: buildAreas(w), labels: buildLabels(w), ready: true }; p.W = W; return W; });
     p.catch(() => worlds.delete(id));
   } else worlds.delete(id);
   worlds.set(id, p);                                   // newest last
@@ -773,7 +817,7 @@ function dropIn(liftIdx, arrive) {
   const l = world.lifts[liftIdx]; lastLift = liftIdx;
   endDrive(); rider = C.createRider(world, kit, C.dropIn(world, l)); rider.iceScale = ICE[cond]; ap = {}; newScore();
   endVisit(); inp.lean = inp.brake = inp.tuck = 0; baseShown = false; $("#base").classList.remove("show"); gfx.setWaffle(null); waffleT = 0; served = 0; drawPocket();
-  if (arrive && !autoRide && !C.SURFACE.has(l.type) && Q.get("lifts") !== "0") rider.lift = C.startLift(world, l, time, null);
+  if (arrive && !autoRide && !C.SURFACE.has(l.type) && Q.get("lifts") !== "0") { liftLook.yaw = liftLook.pitch = 0; rider.lift = C.startLift(world, l, time, null); }
   gfx.setKit(kit); show("ride");
   if (!rider.lift) firstHint();
 }
@@ -784,8 +828,8 @@ function boardLift(liftIdx) {
   endDrive(); endVisit(); baseShown = false; $("#base").classList.remove("show"); gfx.setWaffle(null); waffleT = 0;
   if (C.SURFACE.has(l.type) || Q.get("lifts") === "0") { audio.chime(); fadeThen(() => dropIn(liftIdx)); return; }
   inp.lean = inp.brake = inp.tuck = 0; rider.vx = rider.vy = rider.vz = 0; rider.speed = 0; rider.spray = 0;
-  rider.lift = C.startLift(world, l, time, { x: rider.x, z: rider.z, yaw: rider.yaw }); setFast(false);
-  show("ride"); toast("Riding the " + l.name + " all the way up. Drag to look around.", 5000);
+  liftLook.yaw = liftLook.pitch = 0; rider.lift = C.startLift(world, l, time, { x: rider.x, z: rider.z, yaw: rider.yaw }); setFast(false);
+  show("ride"); toast("Riding the " + l.name + " all the way up. Drag to look all the way around.", 5000);
 }
 // From the lift picker: start at the lift's base, in the line, and ride the whole way up.
 function rideUp(liftIdx) {
@@ -872,16 +916,22 @@ document.addEventListener("click", (e) => { if (e.target.closest("a[data-tap]"))
 
 // ------------------------------------------------------------------ touch: drag to lean, down to brake, second finger tucks
 const touch = $("#touch"), ring = $("#ring");
-let prim = null, ox = 0, oy = 0; const extra = new Set();
+let prim = null, ox = 0, oy = 0, lx = 0, ly = 0; const extra = new Set();
+// On the chair a drag turns the head and leaves it there: all the way round to look back down the line, up and down too.
+const liftLook = { yaw: 0, pitch: 0 };
 const range = () => C.clamp(innerWidth * 0.13, 105, 230);
 touch.addEventListener("pointerdown", (e) => {
   if (state !== "ride") return;
   touch.setPointerCapture(e.pointerId);
-  if (prim == null) { prim = e.pointerId; ox = e.clientX; oy = e.clientY; held = 1; ringAt(e.clientX); $("#hint").classList.remove("show"); }
+  if (prim == null) { prim = e.pointerId; ox = lx = e.clientX; oy = ly = e.clientY; held = 1; if (!rider.lift) ringAt(e.clientX); $("#hint").classList.remove("show"); }
   else { extra.add(e.pointerId); inp.tuck = 1; }
 });
 touch.addEventListener("pointermove", (e) => {
   if (e.pointerId !== prim) return;
+  if (rider && rider.lift) {
+    liftLook.yaw += (e.clientX - lx) * 2 * Math.PI / (innerWidth * 0.75); liftLook.pitch = C.clamp(liftLook.pitch - (e.clientY - ly) * 2.2 / innerHeight, -1.0, 0.75);
+    lx = e.clientX; ly = e.clientY; return;
+  }
   const R = range(); let dx = e.clientX - ox;
   if (dx > R) { ox = e.clientX - R; dx = R; } else if (dx < -R) { ox = e.clientX + R; dx = -R; }
   const l = dx / R; inp.lean = Math.sign(l) * Math.pow(Math.abs(l), 1.2);
@@ -930,7 +980,7 @@ function enterCabin(p, there) {
   if (driving) hopOut();
   visit = { prop: p, t: there ? C.CABIN.walk : 0, said: false, leaving: false }; gfx.visit = visit;
   rider.vx = rider.vy = rider.vz = 0; rider.speed = 0; rider.spray = 0; inp.lean = inp.brake = inp.tuck = 0; prim = null;
-  baseShown = false; $("#base").classList.remove("show"); $("#hud").classList.add("cabin"); hudTrail = -3; audio.quiet();
+  baseShown = false; $("#base").classList.remove("show"); $("#hud").classList.add("cabin"); hudTrail = -3; audio.quiet(); audio.bell();
 }
 function leaveCabin() {
   if (!visit) return;
@@ -1047,7 +1097,10 @@ function step(dt) {
   else keyInput();
   if (rider.lift) {                        // on the chairlift: the ride moves the view; a drag looks around
     const L = rider.lift, ph = L.phase;
-    C.stepLift(world, L, dt, time, inp.lean);
+    if (inp.fromKeys) liftLook.yaw += inp.lean * dt * 1.8;
+    const home = C.smooth(0.3, 3.5, L.left == null ? 9 : L.left);          // the head comes back to the front for the top
+    liftLook.yaw = Math.atan2(Math.sin(liftLook.yaw), Math.cos(liftLook.yaw)); if (home < 1) { liftLook.yaw *= Math.pow(home, dt * 6); liftLook.pitch *= Math.pow(home, dt * 6); }
+    C.stepLift(world, L, dt, time, liftLook);
     rider.x = L.cam.x; rider.z = L.cam.z; rider.y = L.cam.y - 1.65; rider.yaw = L.cam.yaw;
     if (ph !== L.phase && (L.phase === "ride1" || L.phase === "off")) audio.clunk();
     if (crowd) C.stepCrowd(world, crowd, rider, dt);
@@ -1076,6 +1129,25 @@ function step(dt) {
     if (attractT > 150 || stuckT > 6 || rider.stats.falls > 1 || (rider.atLift >= 0 && rider.stats.vert > 60)) attract();
   }
 }
+// The sounds around the rider that are not their own riding: the lift's motor (loud at the stations) and
+// the rattle over each tower, the snowcat's engine, the waffle iron, somebody swishing past.
+function soundScene() {
+  if (!audio) return; const s = {};
+  if (state === "ride") {
+    if (visit) s.cabin = Math.min(1, visit.t / C.CABIN.walk);
+    else if (rider.lift) {
+      const L = rider.lift, ln = L.line, cs = L.chair.s || 0; s.lift = 1; s.station = L.phase === "load" ? 1 : Math.max(0, 1 - cs / 45, 1 - (ln.len - cs) / 45);
+      if (L.phase !== "load" && L.sndS != null) for (const p of ln.pts) if (!p.station && L.sndS < p.s && cs >= p.s) audio.tower();
+      L.sndS = cs;
+    } else if (driving) s.cat = 0.2 + 0.8 * Math.min(1, Math.abs(driving.speed) / 5);
+    else if (crowd) {
+      let best = 0;
+      for (const p of crowd.list) { if (!p.on) continue; const d = Math.hypot(p.x - rider.x, p.z - rider.z); if (d < 10) best = Math.max(best, (1 - d / 10) * Math.min(1, Math.abs(rider.speed - p.v) / 5)); }
+      s.pass = best;
+    }
+  }
+  audio.scene(s);
+}
 function frame(now) {
   requestAnimationFrame(frame);
   if (!world || loading || stale || state === "paused" || document.hidden) { last = now; return; }
@@ -1087,7 +1159,7 @@ function frame(now) {
   const slowTo = state === "ride" && !rider.lift && !visit && !autoRide && inp.tricks && C.trickAir(world, rider) ? C.TRICK.slow : 1;
   slowMo += (slowTo - slowMo) * (1 - Math.exp(-dt * (slowTo < 1 ? 9 : 14))); dt *= slowMo; $("#hud").classList.toggle("slow", slowMo < 0.8);
   time += dt;
-  step(dt);
+  step(dt); soundScene();
   gfx.menu = state !== "ride";
   gfx.frame(rider, dt, time);
   if (state === "ride") { $("#hud").classList.toggle("lift", !!rider.lift); hud(dt); }
@@ -1118,6 +1190,8 @@ window.__skiDebug = {
   get driving() { return driving; }, catNear: () => catNear(), hopIn: () => hopIn(), hopOut: () => hopOut(),
   toCat(i) { const p = world.props.filter(o => o.kind === "cat")[i || 0]; __skiDebug.place(p.x + 12, p.z + 9, 0, 0); return p; },
   drive(sec, lean, gas) { for (let t = 0; t < sec; t += 1 / 60) { C.stepCat(world, driving, { lean, gas }, 1 / 60, score); } rider.x = driving.x; rider.z = driving.z; rider.y = driving.y; return { x: driving.x, z: driving.z, y: driving.y, speed: driving.speed, blocked: driving.blocked }; },
+  artAt: (x, z) => artAt(x, z), artError: (id) => artError(id),
+  crash() { rider.crash = { t: 0, speed: rider.speed }; rider.vx = rider.vy = rider.vz = 0; rider.air = false; }, get look() { return liftLook; },
   place(x, z, yaw, speed) { rider.x = x; rider.z = z; rider.y = world.height(x, z); rider.yaw = yaw; rider.vx = Math.sin(yaw) * (speed || 0); rider.vz = -Math.cos(yaw) * (speed || 0); rider.vy = 0; rider.crash = null; },
   input(o) { Object.assign(inp, o); prim = o.hold ? -1 : null; },
   bestBoard() { saveScore(); drawBoard(); }, get score() { return score; }, get who() { return who; }, get ridden() { return ridden; }, best: (n) => bestOf(n),
