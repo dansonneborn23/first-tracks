@@ -1572,7 +1572,7 @@
 
     // The snowcat's cleats, set round both tracks at the distance the tracks have run; and the machine
     // itself, sat on the snow at (x, z) and tipped to the slope under it. yaw is the model's (front is -z).
-    const LOGO_SVG = new Set(["sugarbush", "breckenridge"]), LOGO_ASPECT = { pico: 1.75, cochrans: 2.4, madriver: 1.08, sugarbush: 3.2, breckenridge: 0.98 };
+    const LOGO_SVG = new Set(["sugarbush", "breckenridge"]), LOGO_ASPECT = { bolton: 4.89, stowe: 2.05, snowbowl: 1.05, pico: 1.75, cochrans: 2.4, madriver: 1.08, sugarbush: 3.2, breckenridge: 0.98 };
     const catO = {}, catX = new T.Vector3(), catY = new T.Vector3(), catZ = new T.Vector3(), catE = new T.Euler();
     let layCleats = null, seatCat = null;
     const catParts = (trackAt, TRACK) => {
