@@ -148,9 +148,14 @@
         w.props.push({ kind: "waffle", x: b.x + dx * 40 - dz * 36, z: b.z + dz * 40 + dx * 36, r: 4.6, yaw });
         w.props.push({ kind: "cat", x: b.x + dx * 58 + dz * 30, z: b.z + dz * 58 - dx * 30, r: 4, yaw: yaw + 0.7 });
       }
-      // and one parked beside the top of the highest lift, to find on the way down
-      if (rb.length) { const l = rb.reduce((a, o) => o.top.y > a.top.y ? o : a), dx = l.top.x - l.bottom.x, dz = l.top.z - l.bottom.z, k = Math.hypot(dx, dz) || 1;
-        w.props.push({ kind: "cat", x: l.top.x + dz / k * 26 - dx / k * 16, z: l.top.z - dx / k * 26 - dz / k * 16, r: 4, yaw: Math.atan2(dx, dz) + 0.5 }); }
+      // and one parked beside the top of each lift, highest first, to find on the way down: no two within
+      // 160 m of each other, and no more than CAT.most on a mountain
+      for (const l of rb.slice().sort((a, o) => o.top.y - a.top.y)) {
+        const dx = l.top.x - l.bottom.x, dz = l.top.z - l.bottom.z, k = Math.hypot(dx, dz) || 1, x = l.top.x + dz / k * 26 - dx / k * 16, z = l.top.z - dx / k * 26 - dz / k * 16;
+        const cats = w.props.filter(p => p.kind === "cat"); if (cats.length >= CAT.most) break;
+        if (cats.some(p => Math.hypot(p.x - x, p.z - z) < 160) || w.props.some(p => Math.hypot(p.x - x, p.z - z) < p.r + 8)) continue;
+        w.props.push({ kind: "cat", x, z, r: 4, yaw: Math.atan2(dx, dz) + 0.5 });
+      }
     }
 
     // ---- jumps: a terrain park line of kickers and rollers down one trail, and small side hits
@@ -171,7 +176,7 @@
       };
       const put = (tr, s, side, kind, h, len, wid) => {
         const c = pointAt(tr, s, tmp), o = tr.width * side;
-        const j = { kind, x: c.x - c.dz * o, z: c.z + c.dx * o, dx: c.dx, dz: c.dz, h, len, wid, back: kind === "kicker" ? 2.2 + h : len, trail: tr.idx };
+        const j = { kind, x: c.x - c.dz * o, z: c.z + c.dx * o, dx: c.dx, dz: c.dz, h, len, wid, back: kind === "kicker" ? 2.2 + h : len, trail: tr.idx, s, o };
         if (w.jumps.some(q => Math.hypot(q.x - j.x, q.z - j.z) < (kind === "roller" || q.kind === "roller" ? 9 : 26))) return;
         w.jumps.push(j);
       };
@@ -196,9 +201,26 @@
           for (let k = 0; k < 3; k++) put(park, s - 18 + k * 13, -0.24, "roller", 0.6, 4.5, 7);
         }
       }
+      // side hits down every groomed trail: one about every 130 m where the pitch suits, small on greens,
+      // bigger on blues and blacks, each trail keeping to one side so they string into a line
       for (const t of cand) {
-        if (t === park || t.diff < 1 || t.diff > 2 || t.len < 320 || w.jumps.length > 150) continue;
-        for (let s = 170 + hash2(t.idx, 5) % 120; s < t.len - 90; s += 300) if (okAt(t, s)) put(t, s, (hash2(t.idx, s | 0) & 1 ? 1 : -1) * 0.3, "kicker", 0.75, 6, 7);
+        if (t === park || t.diff > 2 || t.len < 260 || w.jumps.length > 420) continue;
+        const side = (hash2(t.idx, 9) & 1 ? 1 : -1) * 0.24;
+        for (let s = 110 + hash2(t.idx, 5) % 60, n = 0; s < t.len - 90; s += 130) if (okAt(t, s)) { const h = t.diff === 0 ? 0.55 : [0.75, 0.95, 0.75, 1.15][n++ % 4]; put(t, s, side, "kicker", h, 5 + 2 * h, 7); }
+      }
+      // the line that takes them all: down each trail that has kickers, from a run-in above the first to
+      // the landing of the last, easing across to each one. pts: x, z, x, z ... about every 3 m.
+      w.jumpLines = [];
+      for (const t of w.trails) {
+        const js = w.jumps.filter(j => j.trail === t.idx && j.kind === "kicker").sort((a, b) => a.s - b.s); if (!js.length) continue;
+        const pts = [], c = {}, s0 = Math.max(8, js[0].s - 70), s1 = Math.min(t.len - 5, js[js.length - 1].s + 28);
+        for (let s = s0; s <= s1; s += 3) {
+          let k = 0; while (k < js.length - 1 && js[k + 1].s < s) k++;
+          const a = js[k], b = js[Math.min(js.length - 1, k + 1)];
+          const o = s <= js[0].s ? a.o * smooth(js[0].s - 70, js[0].s - 22, s) : a === b ? a.o : lerp(a.o, b.o, smooth(a.s + 20, b.s - 22, s));
+          pointAt(t, s, c); pts.push(c.x - c.dz * o, c.z + c.dx * o);
+        }
+        w.jumpLines.push({ trail: t.idx, pts: Float32Array.from(pts), jumps: js.length });
       }
       const JG = 32, jw = Math.floor((x1 - x0) / JG) + 1, jh = Math.floor((z1 - z0) / JG) + 1, grid = new Array(jw * jh).fill(null);
       for (const j of w.jumps) {
@@ -329,6 +351,17 @@
     w.groomAt = (x, z) => sample(groom, x, z);
     w.treesAt = (x, z) => sample(trees, x, z);
     w.bumpAt = (x, z) => sample(bump, x, z);
+    // The snowcat's tiller: the snow within rad of a point becomes groomed corduroy, with no bumps and no
+    // ice. w.groomed is the block of raster cells changed since the picture last took them (or null).
+    w.groomed = null;
+    w.till = function (x, z, rad) {
+      const R = rad + MASK_CELL, i0 = clamp(Math.floor((x - R - x0) / MASK_CELL), 0, mx - 1), i1 = clamp(Math.ceil((x + R - x0) / MASK_CELL), 0, mx - 1), j0 = clamp(Math.floor((z - R - z0) / MASK_CELL), 0, mz - 1), j1 = clamp(Math.ceil((z + R - z0) / MASK_CELL), 0, mz - 1);
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const k = 1 - smooth(rad, rad + MASK_CELL, Math.hypot(x0 + i * MASK_CELL - x, z0 + j * MASK_CELL - z)), c = j * mx + i; if (k <= 0) continue;
+        groom[c] = Math.max(groom[c], 255 * k); bump[c] = Math.min(bump[c], 255 * (1 - k)); ice[c] = Math.min(ice[c], 255 * (1 - k));
+      }
+      const d = w.groomed; w.groomed = d ? { i0: Math.min(d.i0, i0), j0: Math.min(d.j0, j0), i1: Math.max(d.i1, i1), j1: Math.max(d.j1, j1) } : { i0, j0, i1, j1 };
+    };
     w.iceAt = (x, z) => sample(ice, x, z);
     w.trailAt = (x, z) => T[clamp(Math.round((z - z0) / MASK_CELL), 0, mz - 1) * mx + clamp(Math.round((x - x0) / MASK_CELL), 0, mx - 1)];
 
@@ -354,8 +387,10 @@
 
     // ---- trees: one candidate per TREE_CELL square, kept when the hash beats the local density
     const treeOut = { x: 0, z: 0, h: 0, s: 0, sp: 0 };
+    w.felled = new Set();                   // trees the snowcat has driven over, by cell
     w.treeInCell = function (i, j, o) {
       o = o || treeOut;
+      if (w.felled.size && w.felled.has(i * 8192 + j)) return null;
       const h = hash2(i, j);
       const x = (i + 0.2 + 0.6 * ((h & 1023) / 1023)) * TREE_CELL, z = (j + 0.2 + 0.6 * (((h >>> 10) & 1023) / 1023)) * TREE_CELL;
       if (((h >>> 20) & 4095) / 4095 >= sample(trees, x, z) * TREE_FILL) return null;
@@ -478,6 +513,34 @@
       if (p.kind === "waffle") w.signs.unshift({ name: w.shop.name, kind: "waffle", diff: -1, trail: -1, x: p.x, z: p.z, y: p.y + 1.5, tx: p.x, tz: p.z, dx: 0, dz: 1 });
     }
 
+    // ---- races: every named trail long enough is a timed course, from a start gate just below its top
+    // to a finish banner just above its bottom. One of them per mountain is the slalom: pairs of poles to
+    // ride between, set to alternate sides down the trail (a miss costs RACE.miss seconds).
+    w.races = new Map(); w.slalom = -1;
+    {
+      let best = -1e9;
+      for (const t of w.trails) {
+        if (t.area || !t.name || t.len < RACE.min) continue;
+        const s0 = RACE.start, s1 = t.len - RACE.end;
+        w.races.set(t.idx, { trail: t.idx, s0, s1, a: pointAt(t, s0, {}), b: pointAt(t, s1, {}), half: t.width / 2, gates: [], par: 0 });
+        if (t.glade || t.mogul || t.park || t.diff > 2 || t.len < 420) continue;
+        const sc = (/race|slalom|nastar|competition/i.test(t.name) ? 100 : 0) + (t.diff === 1 ? 10 : t.diff === 2 ? 4 : 0) - Math.abs(t.len - 650) / 80;
+        if (sc > best) { best = sc; w.slalom = t.idx; }
+      }
+      // two trails that leave from the same spot would share a start banner: the longer keeps it (the slalom always does)
+      const keepR = (rc) => rc.trail === w.slalom ? 1e9 : w.trails[rc.trail].len;
+      for (const p of Array.from(w.races.values())) for (const q of Array.from(w.races.values())) {
+        if (p === q || !w.races.has(p.trail) || !w.races.has(q.trail) || Math.hypot(p.a.x - q.a.x, p.a.z - q.a.z) > 40) continue;
+        w.races.delete(keepR(p) < keepR(q) ? p.trail : q.trail);
+      }
+      if (w.slalom >= 0) {
+        const t = w.trails[w.slalom], rc = w.races.get(w.slalom), off = clamp(t.width * 0.19, 3, 5.5), c = {};
+        for (let s = rc.s0 + 45, k = 0; s < rc.s1 - 30; s += RACE.gate, k++) {
+          pointAt(t, s, c); const o = k & 1 ? off : -off;
+          rc.gates.push({ s, x: c.x - c.dz * o, z: c.z + c.dx * o, dx: c.dx, dz: c.dz, red: !(k & 1) });
+        }
+      }
+    }
     if (w.park != null) { const t = w.trails[w.park], x = t.pts[0], z = t.pts[1]; w.signs.push({ name: "Terrain park", kind: "park", diff: -1, trail: t.idx, x, z, y: w.height(x, z) + 1, tx: x, tz: z, dx: 0, dz: 1 }); }
 
     // ---- facts for the menus
@@ -723,6 +786,78 @@
 
   // A rider that follows real trails downhill in linked turns, taking a trail that continues
   // where one ends: the menus' backdrop and the tests' driver.
+  // ------------------------------------------------------------------ races
+  // start / end: how far inside the trail's ends the gate and the banner stand; min: the shortest trail
+  // raced; hz: how often the run is written down for its ghost; gate: metres between slalom gates;
+  // open: half the gap between a gate's two poles; miss: seconds for a gate missed; away: how far off
+  // the trail (for lost seconds) calls the race off.
+  const RACE = { start: 30, end: 50, min: 350, hz: 10, gate: 26, open: 3.2, miss: 2, away: 60, lost: 5, cap: 240 };
+  function createRace() { return { on: null, prev: new Map() }; }
+  // Each frame of riding. Returns null, or what just happened:
+  //   { type: "start", trail }             the rider crossed a start gate
+  //   { type: "gate", ok, i }               a slalom gate, made or missed
+  //   { type: "finish", trail, time, raw, missed, falls, rec }   rec: the run, for a ghost (see ghostAt)
+  //   { type: "off", trail }                they left the course
+  function stepRace(w, r, st, dt) {
+    const on = st.on;
+    if (!on) {
+      // through a start banner: from above its line to below it, between its two poles
+      let ev = null;
+      for (const rc of w.races.values()) {
+        const ex = r.x - rc.a.x, ez = r.z - rc.a.z;
+        if (Math.abs(ex) > 45 || Math.abs(ez) > 45) { st.prev.delete(rc.trail); continue; }
+        const al = ex * rc.a.dx + ez * rc.a.dz, lat = Math.abs(-ex * rc.a.dz + ez * rc.a.dx), was = st.prev.get(rc.trail);
+        st.prev.set(rc.trail, al);
+        if (!ev && !r.crash && was != null && was < 0 && al >= 0 && al < 8 && lat < Math.min(rc.half - 1, 11) + 2) {
+          st.on = { trail: rc.trail, t: 0, tick: 0, s: rc.s0, gate: 0, missed: 0, away: 0, best: rc.s0, stall: 0, falls: r.stats.falls, rec: [] };
+          ev = { type: "start", trail: rc.trail };
+        }
+      }
+      if (ev) st.prev.clear();
+      return ev;
+    }
+    const rc = w.races.get(on.trail), tr = w.trails[on.trail], n = nearestOn(tr, r.x, r.z);
+    on.t += dt; on.tick -= dt;
+    if (on.tick <= 0 && on.rec.length < RACE.cap * RACE.hz * 5) { on.tick += 1 / RACE.hz; on.rec.push(Math.round(r.x * 10), Math.round(r.y * 10), Math.round(r.z * 10), Math.round(wrapPi(r.yaw) * 100), Math.round((r.crash ? 9 : r.lean) * 100)); }
+    // how far down the course: the nearest point on the trail, unless that is a leap from the last one (a
+    // trail that doubles back, or a short cut), which is not believed
+    const s = Math.abs(n.s - on.s) < 45 ? (on.s = n.s) : on.s;
+    if (s > on.best + 1) { on.best = s; on.stall = 0; } else on.stall += dt;
+    on.away = n.d > RACE.away ? on.away + dt : 0;
+    if (on.away > RACE.lost || on.stall > 25 || on.t > 900) { st.on = null; return { type: "off", trail: on.trail }; }
+    let ev = null;
+    while (on.gate < rc.gates.length && s >= rc.gates[on.gate].s && n.d < RACE.away) {
+      const g = rc.gates[on.gate], lat = -(r.x - g.x) * g.dz + (r.z - g.z) * g.dx, ok = Math.abs(lat) <= RACE.open;
+      if (!ok) on.missed++; ev = { type: "gate", ok, i: on.gate }; on.gate++;
+    }
+    if (s >= rc.s1 && n.d < rc.half + 12) {
+      st.on = null;
+      return { type: "finish", trail: on.trail, raw: on.t, missed: on.missed, time: on.t + on.missed * RACE.miss, falls: r.stats.falls - on.falls, rec: on.rec };
+    }
+    return ev;
+  }
+  // The time to beat: the autopilot's own run down the course, worked out once per trail (about a
+  // twentieth of a second). Gold is a little quicker than that, silver about it, bronze a third slower.
+  function racePar(w, ti) {
+    const rc = w.races.get(ti); if (!rc) return null;
+    if (!rc.par) {
+      const tr = w.trails[ti], r = createRider(w, "ski", { x: rc.a.x, z: rc.a.z, yaw: Math.atan2(rc.a.dx, -rc.a.dz) }), ap = { tr: ti };
+      r.vx = rc.a.dx * 7; r.vz = rc.a.dz * 7;
+      let t = 0, done = false; const cap = (rc.s1 - rc.s0) / 4;
+      for (; t < cap && !done; t += 1 / 30) { ap.tr = ti; stepRider(w, r, autopilot(w, r, ap, 1 / 30), 1 / 30); const n = nearestOn(tr, r.x, r.z); if (n.d > RACE.away) break; if (n.s >= rc.s1) done = true; }
+      rc.par = (done ? t : (rc.s1 - rc.s0) / 11) * (rc.gates.length ? 1.12 : 1);      // weaving through gates takes longer
+    }
+    return { par: rc.par, gold: rc.par * 0.9, silver: rc.par * 1.04, bronze: rc.par * 1.3 };
+  }
+  const raceMedal = (p, time) => !p ? "" : time <= p.gold ? "gold" : time <= p.silver ? "silver" : time <= p.bronze ? "bronze" : "";
+  // where a recorded run was at time t: { x, y, z, yaw, lean, down } or null once it has finished
+  function ghostAt(rec, t, o) {
+    const n = rec.length / 5, f = t * RACE.hz, i = Math.floor(f); if (i < 0 || i >= n - 1) return null;
+    const a = i * 5, b = a + 5, u = f - i; o = o || {};
+    o.x = lerp(rec[a], rec[b], u) / 10; o.y = lerp(rec[a + 1], rec[b + 1], u) / 10; o.z = lerp(rec[a + 2], rec[b + 2], u) / 10;
+    o.yaw = lerpAngle(rec[a + 3] / 100, rec[b + 3] / 100, u); o.down = rec[a + 4] >= 900; o.lean = o.down ? 0 : lerp(rec[a + 4], rec[b + 4] >= 900 ? rec[a + 4] : rec[b + 4], u) / 100;
+    return o;
+  }
   function nearestOn(tr, x, z) {
     const p = tr.pts; let bs = 0, bd = Infinity;
     for (let k = 1; k < tr.n; k++) {
@@ -762,7 +897,12 @@
       else if (near.s > tr.len - 12) { st.skip = tr.idx; tr = null; }
     }
     st.tr = tr ? tr.idx : null;
-    if (tr) pointAt(tr, Math.min(tr.len, Math.max(near.s, 0) + 34), AP);
+    if (tr) {
+      pointAt(tr, Math.min(tr.len, Math.max(near.s, 0) + 34), AP);
+      // it keeps to the side of the trail away from the side hits (the park's line is left to the rider)
+      if (tr.hits == null) { const j = tr.park ? null : w.jumps.find(q => q.trail === tr.idx && q.kind === "kicker"); tr.hits = j ? Math.sign(j.o) : 0; }
+      if (tr.hits) { const o = -tr.hits * tr.width * 0.17; AP.x -= AP.dz * o; AP.z += AP.dx * o; }
+    }
     else { const n = w.normal(r.x, r.z, {}); const l = Math.hypot(n.x, n.z) || 1; AP.x = r.x + n.x / l * 30; AP.z = r.z + n.z / l * 30; }
     const err = wrapPi(Math.atan2(AP.x - r.x, -(AP.z - r.z)) - r.yaw);
     const cruise = st.cruise || 15;
@@ -953,7 +1093,8 @@
   // and the edge of the map. inp: lean steers, gas is -1..1. Its heading uses the rider's convention
   // (forward is sin yaw, -cos yaw); the parked prop's yaw is the model's, which is the other way round.
   // Driving up is worth points: so much for every CAT.step metres of new height, and more at a lift's top.
-  const CAT = { near: 45, max: 7.5, rev: 3.2, accel: 2.6, turn: 0.95, r: 4, step: 10, pts: 120, top: 1000, topR: 55 };
+  // crush: trees shorter than this (metres) go down under the machine; till / tillBack: half the width of the tiller's strip and how far behind the middle it rides
+  const CAT = { near: 45, max: 7.5, rev: 3.2, accel: 2.6, turn: 0.95, r: 4, step: 10, pts: 120, top: 1000, topR: 55, crush: 13.5, till: 2.4, tillBack: 3.4, most: 12 };
   function createCat(w, p) { const y = w.height(p.x, p.z); return { prop: p, x: p.x, z: p.z, y, yaw: -p.yaw, speed: 0, tread: 0, grade: 0, high: y, climbed: 0, tops: new Set(), blocked: false }; }
   function stepCat(w, c, inp, dt, sc) {
     const gas = clamp(inp.gas || 0, -1, 1), fx = Math.sin(c.yaw), fz = -Math.cos(c.yaw);
@@ -962,10 +1103,14 @@
     c.speed += clamp(want - c.speed, -CAT.accel * 2 * dt, CAT.accel * dt);
     c.yaw = wrapPi(c.yaw + clamp(inp.lean || 0, -1, 1) * CAT.turn * dt);
     const nx = c.x + Math.sin(c.yaw) * c.speed * dt, nz = c.z - Math.cos(c.yaw) * c.speed * dt;
-    let ok = w.inBounds(nx, nz, 12) && !w.treeHit(nx, nz, 2.4) && !w.obstHit(nx, nz, 2.2);        // lift towers and fences stop it too
+    // small trees go down under it (and slow it); a big one stops it, as lift towers and fences do
+    let tree = w.inBounds(nx, nz, 12) ? w.treeHit(nx, nz, 2.4) : null;
+    while (tree && tree.h < CAT.crush) { w.felled.add(Math.floor(tree.x / TREE_CELL) * 8192 + Math.floor(tree.z / TREE_CELL)); c.crushed = (c.crushed || 0) + 1; c.speed *= 0.72; tree = w.treeHit(nx, nz, 2.4); }
+    let ok = w.inBounds(nx, nz, 12) && !tree && !w.obstHit(nx, nz, 2.2);
     if (ok) for (const p of w.props) if (p !== c.prop && Math.hypot(nx - p.x, nz - p.z) < p.r + CAT.r && Math.hypot(nx - p.x, nz - p.z) < Math.hypot(c.x - p.x, c.z - p.z)) { ok = false; break; }
     c.blocked = !ok && Math.abs(c.speed) > 0.05;
     if (ok) { c.tread += c.speed * dt; c.x = nx; c.z = nz; } else c.speed = 0;
+    if (ok && c.speed > 0.4) w.till(c.x - Math.sin(c.yaw) * CAT.tillBack, c.z + Math.cos(c.yaw) * CAT.tillBack, CAT.till);      // going forward, the tiller grooms what it passes over
     c.y = w.height(c.x, c.z);
     c.prop.x = c.x; c.prop.z = c.z; c.prop.y = c.y; c.prop.yaw = -c.yaw;
     if (c.y > c.high) {
@@ -1042,5 +1187,5 @@
     return trailList(w).filter(o => { let l = 0; for (const i of o.idx) if (done.has(i)) l += w.trails[i].len; return l >= SCORE.named * o.len; }).map(o => o.name);
   }
 
-  return { DECK, deckY, CAT, createCat, stepCat, nearCat, TRICK, trickAir, trickName, trickPoints, SCORE, createScore, stepScore, trailList, riddenNames, LOAD_S, CABIN, BOOST, eatWaffle, createCrowd, stepCrowd, chairPose, chairU, startLift, stepLift, CHAIR_SPEED, CABLE_HALF, SEAT_DROP, SURFACE, createWorld, createRider, stepRider, autopilot, dropIn, hash2, vnoise, clamp, lerp, smooth, wrapPi, KIT, G, MASK_CELL, TREE_CELL, TREE_FILL, WIDTH, DIFF_NAME, CRASH_TIME };
+  return { RACE, createRace, stepRace, racePar, raceMedal, ghostAt, DECK, deckY, CAT, createCat, stepCat, nearCat, TRICK, trickAir, trickName, trickPoints, SCORE, createScore, stepScore, trailList, riddenNames, LOAD_S, CABIN, BOOST, eatWaffle, createCrowd, stepCrowd, chairPose, chairU, startLift, stepLift, CHAIR_SPEED, CABLE_HALF, SEAT_DROP, SURFACE, createWorld, createRider, stepRider, autopilot, dropIn, hash2, vnoise, clamp, lerp, smooth, wrapPi, KIT, G, MASK_CELL, TREE_CELL, TREE_FILL, WIDTH, DIFF_NAME, CRASH_TIME };
 });
