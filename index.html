@@ -33,12 +33,18 @@
     .sub { color: var(--dim); font-size: 16px; line-height: 1.4; }
     .back { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; padding: 10px 18px 10px 14px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--line); color: var(--text); text-decoration: none; font-size: 16px; font-weight: 600; }
     .label { font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); font-weight: 700; margin-bottom: 8px; }
-    .resorts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 7px; }
-    .resort { padding: 8px 13px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); border: 2px solid transparent; cursor: pointer; }
-    .resort.sel { border-color: var(--ice); background: rgba(143, 216, 255, 0.14); }
-    .resort .nm { font-size: 17px; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .resort .rg { font-size: 12px; color: var(--dim); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #resort-info { font-size: 13.5px; line-height: 1.5; } #resort-info b { color: var(--text); } #resort-info .mix { display: inline-flex; gap: 10px; }
+    /* the mountains: a card each, carrying its painted map, filling the left of the first screen; the chosen
+       one's numbers and lifts are in the column on the right. "Trail map" swaps the cards for the big map. */
+    .resorts { position: absolute; left: 28px; top: 28px; bottom: 28px; right: calc(402px + 28px); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .resort { position: relative; border-radius: 18px; overflow: hidden; background: #dfe7f1; border: 4px solid transparent; cursor: pointer; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); opacity: 0.82; transition: opacity 0.2s, border-color 0.2s; }
+    .resort img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+    .resort.sel { border-color: var(--ice); opacity: 1; }
+    .resort .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 44px 16px 12px; background: linear-gradient(rgba(6, 10, 18, 0), rgba(6, 10, 18, 0.9)); pointer-events: none; }
+    .resort .nm { font-size: clamp(18px, 2.6vh, 25px); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .resort .rg { font-size: 13.5px; color: #d5deea; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #s-lifts:not(.map) .mapwrap, #s-lifts.map .resorts { visibility: hidden; pointer-events: none; }
+    .liftrow { display: flex; align-items: center; justify-content: space-between; } .liftrow button { padding: 8px 14px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.08); color: var(--text); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+    #resort-info { font-size: 13.5px; line-height: 1.5; } #resort-info b { color: var(--text); } #resort-info .rn { display: block; font-size: 21px; font-weight: 800; color: var(--ice); margin-bottom: 2px; } #resort-info .mix { display: inline-flex; gap: 10px; }
     .resort .st { margin-left: auto; text-align: right; font-size: 13px; color: var(--dim); line-height: 1.5; white-space: nowrap; }
     .resort .st b { color: var(--text); font-size: 15px; }
     .mix { display: flex; gap: 10px; margin-top: 4px; font-size: 13px; color: var(--dim); align-items: center; }
@@ -189,11 +195,11 @@
     #turn { display: none; position: fixed; inset: 0; z-index: 999; background: #0b1220; color: #e8eef6; align-items: center; justify-content: center; text-align: center; padding: 32px; font: 700 22px "Segoe UI", system-ui, sans-serif; line-height: 1.5; }
     @media (orientation: portrait) and (max-width: 820px) { #turn { display: flex; } }
   </style>
-  <script src="vendor/three.min.js?v=bf9b3b1169"></script>
-  <script src="ski/ski-core.js?v=bf9b3b1169"></script>
-  <script src="ski/ski-gear.js?v=bf9b3b1169"></script>
-  <script src="ski/ski-gfx.js?v=bf9b3b1169"></script>
-  <script src="ski/ski-audio.js?v=bf9b3b1169"></script>
+  <script src="vendor/three.min.js?v=b3e1763802"></script>
+  <script src="ski/ski-core.js?v=b3e1763802"></script>
+  <script src="ski/ski-gear.js?v=b3e1763802"></script>
+  <script src="ski/ski-gfx.js?v=b3e1763802"></script>
+  <script src="ski/ski-audio.js?v=b3e1763802"></script>
 </head>
 <body>
   <div id="turn">Turn your phone sideways<br>to ride First Tracks</div>
@@ -260,14 +266,14 @@
   </div>
 
   <div class="screen" id="s-lifts">
+    <div class="resorts" id="resorts"></div>
     <div class="mapwrap" data-map="lifts"><canvas id="map-lifts"></canvas><div class="art" id="art"><img alt=""><svg viewBox="0 0 1000 776" preserveAspectRatio="xMidYMid meet"></svg></div><button class="b-art" id="b-art" data-tap="art"></button><div class="areas"></div><div class="zoom"><button data-zoom="in">+</button><button data-zoom="out">−</button><button data-zoom="fit">⤢</button></div><div class="maphint" style="top:auto;bottom:62px">Tap a lift on the map or in the list</div></div>
     <div class="side">
       
       <div><div class="eyebrow" id="lifts-eyebrow">First Tracks</div><h2>Pick your mountain</h2></div>
-      <div class="resorts" id="resorts"></div>
       <div class="sub" id="resort-info"></div>
       <div class="legend" id="legend"></div>
-      <div class="label" style="margin:0">Which lift?</div>
+      <div class="liftrow"><div class="label" style="margin:0">Which lift?</div><button data-tap="mapmode" id="b-mapmode">Trail map ›</button></div>
       <div class="lifts" id="lifts"></div>
       <div class="row"><button class="btn go" data-tap="rider" id="b-rider">Next: rider and board ›</button></div>
     </div>
@@ -321,7 +327,7 @@ function symHTML(d, px) {
 
 // ------------------------------------------------------------------ state
 let gfx = null, world = null, rider = null, miniData = null, audio = null;
-let state = "lifts";                      // lifts (the mountain and lift: the first screen) | menu (the rider and board) | ride | paused
+let state = "lifts";                      // lifts (the first screen: the mountains as cards, the chosen one's lifts beside them) | menu (the rider and board) | ride | paused
 let resortId = RESORTS.some(r => r.id === (Q.get("resort") || storage.get("resort"))) ? (Q.get("resort") || storage.get("resort")) : "pico";
 let kit = (Q.get("kit") || storage.get("kit")) === "ski" ? "ski" : "board";
 const design = { board: SkiGear.byId(Q.get("design") || storage.get("design.board")).id, ski: SkiGear.byId(Q.get("design") || storage.get("design.ski")).id };   // the chosen top sheet, one for each kit
@@ -761,7 +767,7 @@ const worlds = new Map(), KEEP = 3;
 function getWorld(id) {
   let p = worlds.get(id);
   if (!p) {
-    p = fetch("ski/data/" + id + ".json?v=bf9b3b1169").then(r => r.json()).then(data => { const w = C.createWorld(data), W = { world: w, mini: buildMini(w), areas: buildAreas(w), labels: buildLabels(w), ready: true }; p.W = W; return W; });
+    p = fetch("ski/data/" + id + ".json?v=b3e1763802").then(r => r.json()).then(data => { const w = C.createWorld(data), W = { world: w, mini: buildMini(w), areas: buildAreas(w), labels: buildLabels(w), ready: true }; p.W = W; return W; });
     p.catch(() => worlds.delete(id));
   } else worlds.delete(id);
   worlds.set(id, p);                                   // newest last
@@ -810,10 +816,15 @@ function attract() {                      // the menus' backdrop: an autopilot r
   gfx.setWaffle(null); if (gfx.clearTracks) gfx.clearTracks(); score = null;
 }
 function fillResorts() {                   // the mountains to pick from, and the chosen one's numbers
-  $("#resorts").innerHTML = RESORTS.map(r => `<div class="resort${r.id === resortId ? " sel" : ""}" data-resort="${r.id}"><div class="nm">${r.tile || r.name}</div><div class="rg">${r.region}</div></div>`).join("");
+  if (!$("#resorts").children.length) $("#resorts").innerHTML = RESORTS.map(r => `<div class="resort" data-resort="${r.id}">${ART[r.id] ? `<img src="${ART[r.id].src}" alt="" decoding="async" draggable="false">` : ""}<div class="cap"><div class="nm">${r.name}</div><div class="rg">${r.region}</div></div></div>`).join("");
+  document.querySelectorAll(".resort").forEach(el => el.classList.toggle("sel", el.dataset.resort === resortId));
   if (!world) return;
   const s = world.stats, best = bestOf(who);
-  $("#resort-info").innerHTML = `<b>${fmt(s.vertical * FT)} ft</b> vertical · <b>${s.trails}</b> trails · <b>${s.lifts}</b> lifts · summit <b>${fmt(s.summit * FT)} ft</b><br><span class="mix">${s.byDiff.map((n, d) => n ? `<span>${symHTML(d, 14)} ${n}</span>` : "").join("")}</span><br>${who}: <b>${riddenText()}</b>${best ? ` · best run <b>${fmt(best)}</b>` : ""}`;
+  $("#resort-info").innerHTML = `<b class="rn">${world.name}</b><b>${fmt(s.vertical * FT)} ft</b> vertical · <b>${s.trails}</b> trails · <b>${s.lifts}</b> lifts · summit <b>${fmt(s.summit * FT)} ft</b><br><span class="mix">${s.byDiff.map((n, d) => n ? `<span>${symHTML(d, 14)} ${n}</span>` : "").join("")}</span><br>${who}: <b>${riddenText()}</b>${best ? ` · best run <b>${fmt(best)}</b>` : ""}`;
+}
+function mapMode(on) {
+  $("#s-lifts").classList.toggle("map", on); $("#b-mapmode").textContent = on ? "‹ Mountains" : "Trail map ›";
+  if (on) requestAnimationFrame(() => { drawArt(); if (!maps.lifts.k) maps.lifts.fit(); maps.lifts.invalidate(); });
 }
 function fillLifts() {
   $("#pause-eyebrow").textContent = world.name;
@@ -935,6 +946,7 @@ const TAPS = {
   quit() { saveRecords(); fillLifts(); show("lifts"); attract(); },       // back to the first screen
   menu() { TAPS.quit(); },
   lifts() { if (loading) return; saveRecords(); fillLifts(); show("lifts"); },
+  mapmode() { mapMode(!$("#s-lifts").classList.contains("map")); },       // the cards of mountains, or the chosen one's big map
   rider() { if (loading || liftSel < 0) return; show("menu"); },             // the mountain and lift are chosen: who is riding, and on what
   drop() { if (liftSel < 0) return; audio.start(); fadeThen(() => dropIn(liftSel, true)); },
   rideup() { if (liftSel < 0) return; audio.start(); fadeThen(() => rideUp(liftSel)); },
@@ -1245,7 +1257,7 @@ addEventListener("resize", () => { gfx.resize(innerWidth, innerHeight); if (area
   if (Q.get("scale")) gfx.setScale(parseFloat(Q.get("scale")));
   audio = SkiAudio.create(storage.get("muted") === "1"); $("#b-mute").textContent = audio.muted ? "🔇" : "🔊";
   segs(); fillResorts();
-  await loadResort(resortId); build3D(); show("lifts");
+  await loadResort(resortId); build3D(); show("lifts"); if (Q.get("resort")) mapMode(true);    // an address that names a mountain opens on its map
   if (autoRide) { const l = world.lifts.find(l => l.ridable && l.name === Q.get("lift")); dropIn(l ? l.idx : liftSel); }
   if (Q.get("hud") === "0") $("#hud").style.display = "none";
   requestAnimationFrame(frame);
