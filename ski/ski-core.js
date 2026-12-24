@@ -30,7 +30,7 @@
   // (so boots meet it as the seat comes in), then a ramp falling away ahead until it meets the hill.
   // DECK: platform height over the station's snow, where the ramp starts, its fall per metre, how far
   // back and ahead it reaches along the line, and its two edges across it.
-  const DECK = { h: 0.45, flat: 1.5, fall: 0.16, a0: -9, a1: 12, l0: CABLE_HALF - 1.9, l1: CABLE_HALF + 3.0 }, OFF_S = 3.9;
+  const DECK = { h: 0.45, flat: 1.5, fall: 0.16, a0: -9, a1: 12, l0: CABLE_HALF - 1.9, l1: CABLE_HALF + 3.0 }, OFF_S = 3.9, OFF_GLIDE = 3.2;      // OFF_GLIDE: the speed the rider still has at the foot of the ramp, where the run becomes theirs
   function deckY(w, T, x, z) {              // the top of the deck at a point, or the snow where there is none
     const a = (x - T.x) * T.dx + (z - T.z) * T.dz, lat = (x - T.x) * T.dz - (z - T.z) * T.dx, g = w.height(x, z);
     if (a < DECK.a0 || a > DECK.a1 || lat < DECK.l0 || lat > DECK.l1) return g;
@@ -577,10 +577,10 @@
 
   // ------------------------------------------------------------------ the rider
   const KIT = {
-    board: { leanTau: 0.2, aGroom: 12.5, aPow: 9, grip: 0.9, drag: 0.0033, dragTuck: 0.0021, eye: 1.62 },
-    ski: { leanTau: 0.14, aGroom: 14, aPow: 8.5, grip: 0.92, drag: 0.0031, dragTuck: 0.0019, eye: 1.68 },
+    board: { leanTau: 0.11, aGroom: 15, aPow: 10.5, grip: 0.9, drag: 0.0033, dragTuck: 0.0021, eye: 1.62 },
+    ski: { leanTau: 0.085, aGroom: 16.5, aPow: 10, grip: 0.92, drag: 0.0031, dragTuck: 0.0019, eye: 1.68 },
   };
-  const CRASH_TIME = 2.6;
+  const CRASH_TIME = 2.6, POP = 3.6;
   // What a waffle does once eaten. Chocolate is speed: less drag and a push. Maple is air: a pop
   // off every lip, a slower fall, and legs that take a harder landing.
   const BOOST = { chocolate: { time: 9, name: "Chocolate rush" }, maple: { time: 14, name: "Maple air" } };
@@ -626,7 +626,8 @@
   const N = { x: 0, y: 1, z: 0 };
   function substep(w, r, inp, dt) {
     const P = KIT[r.kit];
-    r.lean += (clamp(inp.lean || 0, -1, 1) - r.lean) * (1 - Math.exp(-dt / P.leanTau));
+    const flick = clamp(inp.lean || 0, -1, 1) - r.lean;      // how far the hand is ahead of the edge: the board is pivoted toward it at once
+    r.lean += flick * (1 - Math.exp(-dt / P.leanTau));
     const brake = r.brake = clamp(inp.brake || 0, 0, 1), tuck = r.tuck = inp.tuck ? 1 : 0;
     w.normal(r.x, r.z, N);
     r.nx = N.x; r.ny = N.y; r.nz = N.z;
@@ -637,7 +638,7 @@
       const g = r.groom = w.groomAt(r.x, r.z), ice = r.ice = w.iceAt(r.x, r.z) * r.iceScale;
       const aMax = lerp(P.aPow, P.aGroom, g) * (tuck ? 0.6 : 1) * (1 - 0.4 * ice);
       const aLat = r.lean * aMax;
-      let omega = aLat / Math.max(sp, 5);
+      let omega = aLat / Math.max(sp, 5) + flick * 1.7 * (1 - 0.5 * ice) * Math.min(1, sp / 3);
       // a flat board seeks the fall line
       const slope = Math.sqrt(Math.max(0, 1 - N.y * N.y));
       let fx = Math.sin(r.yaw), fz = -Math.cos(r.yaw);
@@ -697,6 +698,7 @@
     // unless thrown off it hard.
     let reach = 0.03;
     if (!r.air) { r.bump = w.bumpAt(r.x, r.z); if (r.bump > 0.05) reach += 0.5 * r.bump; }
+    if (r.popT > 0) { r.popT -= dt; reach = 0; }      // just jumped: the legs are not reaching for the snow
     let grounded = r.y <= h + reach, vn = 0;
     if (grounded) {
       w.normal(r.x, r.z, N);
@@ -749,6 +751,11 @@
       return "up";
     }
     dt = Math.min(dt, 0.1);
+    // A jump off the snow, when the input asks (inp.pop): straight up off the slope, higher out of a tuck.
+    if (inp.pop && !r.air && r.groundT > 0.25) {
+      const J = POP + 1.4 * (r.tuck || 0) + 0.03 * Math.min(25, r.speed); w.normal(r.x, r.z, N);
+      r.vx += N.x * J; r.vy += N.y * J; r.vz += N.z * J; r.y += 0.05; r.popT = 0.2; r.popped = (r.popped || 0) + 1;
+    }
     const steps = Math.max(1, Math.ceil(dt * 120)), h = dt / steps;
     for (let i = 0; i < steps; i++) {
       substep(w, r, inp, h);
@@ -902,6 +909,8 @@
       // it keeps to the side of the trail away from the side hits (the park's line is left to the rider)
       if (tr.hits == null) { const j = tr.park ? null : w.jumps.find(q => q.trail === tr.idx && q.kind === "kicker"); tr.hits = j ? Math.sign(j.o) : 0; }
       if (tr.hits) { const o = -tr.hits * tr.width * 0.17; AP.x -= AP.dz * o; AP.z += AP.dx * o; }
+      // st.weave (0..1): it rides long arcs from one side of the trail to the other, never leaving it (the splash's rider)
+      if (st.weave) { const o = Math.sin(st.t * 6.2832 / (st.weaveT || 7)) * tr.width * 0.36 * st.weave; AP.x -= AP.dz * o; AP.z += AP.dx * o; }
     }
     else { const n = w.normal(r.x, r.z, {}); const l = Math.hypot(n.x, n.z) || 1; AP.x = r.x + n.x / l * 30; AP.z = r.z + n.z / l * 30; }
     const err = wrapPi(Math.atan2(AP.x - r.x, -(AP.z - r.z)) - r.yaw);
@@ -963,38 +972,53 @@
     if (ride.phase === "load") {
       // wait at the gate for the chair ahead to clear, then slide in so as to be on the board 1.3 s before this one
       const t = ride.t, t0 = Math.max(0, ride.board - 1.3 - ride.walk), a = smooth(t0, t0 + ride.walk, t);
-      cam.x = lerp(ride.from.x, ride.load.x, a); cam.z = lerp(ride.from.z, ride.load.z, a); cam.y = w.height(cam.x, cam.z) + 1.65;
+      // shuffling up to the board: each push of the foot lifts the view a little (ride.steps counts them, for the sound of it)
+      const gone = a * Math.hypot(ride.load.x - ride.from.x, ride.load.z - ride.from.z), moving = Math.min(1, 6 * a * (1 - a));
+      ride.steps = Math.floor(gone / 0.8);
+      cam.x = lerp(ride.from.x, ride.load.x, a); cam.z = lerp(ride.from.z, ride.load.z, a); cam.y = w.height(cam.x, cam.z) + 1.65 + 0.03 * Math.abs(Math.sin(gone * Math.PI / 0.8)) * moving;
       const yaw = lerpAngle(ride.from.yaw, ride.yawUp, smooth(0, Math.min(1.4, ride.walk), t));
       // a glance over the shoulder for the chair as it comes round the bullwheel, and back in good time
-      const back = smooth(ride.board - 2.4, ride.board - 1.5, t) * (1 - smooth(ride.board - 1.3, ride.board - 0.55, t));
-      cam.yaw = yaw + clamp(wrapPi(Math.atan2(ch.x - cam.x, -(ch.z - cam.z)) - yaw), -1.5, 1.5) * back * 0.7; cam.pitch = -0.06 - 0.06 * back;
+      // On the board the rider turns to watch the chair come round the bullwheel and all the way in, over the same
+      // shoulder throughout; the head only comes back to the front as they sit (ride1 does that).
+      const back = smooth(ride.board - 3.7, ride.board - 2.4, t), bear = wrapPi(Math.atan2(ch.x - cam.x, -(ch.z - cam.z)) - yaw);
+      if (!ride.lookSide && back > 0) ride.lookSide = bear < 0 ? -1 : 1;
+      cam.yaw = yaw + (ride.lookSide || 1) * Math.min(1.5, Math.abs(bear)) * back * 0.9; cam.pitch = -0.06 - 0.08 * back;
       ride.left = ride.board - t + (L - LOAD_S) / CHAIR_SPEED;
       // the sit-down starts before the chair arrives (SIT / 2 before), so the seat is met and not snatched
       if (t >= ride.board - SIT / 2) { ride.phase = "ride1"; ride.t1 = 0; ride.sx = cam.x; ride.sy = cam.y; ride.sz = cam.z; ride.syaw = cam.yaw; ride.spitch = cam.pitch; }
       return ride;
     }
     // seated: a little right of the hanger, eyes above the seat
-    const c = Math.cos(ch.rot), s = Math.sin(ch.rot), lx = 0.55, lz = -0.02;
-    const ex = ch.x + lx * c + lz * s, ey = ch.y - SEAT_DROP + SEAT_EYE, ez = ch.z - lx * s + lz * c;
+    // The chair hangs from its grip and swings there: forward as it takes the rider's weight, a nudge over each
+    // tower's wheels, and then it settles, slowly. ride.sw is the swing in radians (+ is forward); the rider's
+    // eyes swing with the seat. ride.jolt is the rattle of the wheels, 1 dying away.
+    // (each push is fed in over a third of a second, as a weight settling is, and never as a jerk)
+    if (ride.sw == null) { ride.sw = 0; ride.dsw = 0; ride.towS = ch.s; ride.jolt = 0; ride.push = 0; }
+    if (ride.phase === "ride1" && !ride.kicked && ride.t1 >= SIT) { ride.kicked = true; ride.push += 0.26; }
+    if (ride.phase !== "off") for (const p of line.pts) if (!p.station && ride.towS < p.s && ch.s >= p.s) { ride.push -= 0.07; ride.jolt = 1; }
+    ride.towS = ch.s; { const h = Math.min(dt, 0.05), give = Math.sign(ride.push) * Math.min(Math.abs(ride.push), 0.8 * h); ride.push -= give;
+      ride.dsw += give + (-ride.sw * 9.5 - ride.dsw * 0.55) * h; ride.sw += ride.dsw * h; ride.jolt *= Math.exp(-h * 5); }
+    const c = Math.cos(ch.rot), s = Math.sin(ch.rot), lx = 0.55, cs = Math.cos(ride.sw), sn = Math.sin(ride.sw), oy = SEAT_EYE - SEAT_DROP, lz = oy * sn - 0.02 * cs;
+    const ex = ch.x + lx * c + lz * s, ey = ch.y + oy * cs + 0.02 * sn + Math.sin(time * 31) * 0.01 * ride.jolt, ez = ch.z - lx * s + lz * c;
     const sway = Math.sin(time * 0.9) * 0.02;
     if (ride.phase === "off") {
       // Getting off: stand up onto the deck as the chair comes in, carry its speed straight ahead and
       // down the ramp, then swing round to where the run starts, slowing to a stop there. The path is a
       // curve from the chair, through a point 8 m straight on, to the drop-in; "a" runs along it starting
       // at the chair's own speed and ending at rest.
-      ride.to += dt; const d = ride.drop, T = line.pts[line.pts.length - 1], s = Math.min(1, ride.to / OFF_S), k = CHAIR_SPEED * OFF_S / 16;
-      const a = k * s + (3 - 2 * k) * s * s + (k - 2) * s * s * s, b = 1 - a, px = ride.ox + T.dx * 8, pz = ride.oz + T.dz * 8;
+      ride.to += dt; const d = ride.drop, T = line.pts[line.pts.length - 1], s = ride.to / OFF_S, k = CHAIR_SPEED * OFF_S / 16, px = ride.ox + T.dx * 8, pz = ride.oz + T.dz * 8, ke = OFF_GLIDE * OFF_S / (2 * Math.max(4, Math.hypot(d.x - px, d.z - pz)));      // s may pass 1 by a frame: the glide carries on, it does not stop short
+      const a = k * s + (3 - 2 * k - ke) * s * s + (k + ke - 2) * s * s * s, b = 1 - a;
       cam.x = b * b * ride.ox + 2 * a * b * px + a * a * d.x; cam.z = b * b * ride.oz + 2 * a * b * pz + a * a * d.z;
       const fy = deckY(w, T, cam.x, cam.z) + 1.65; ride.fy = ride.fy == null ? fy : ride.fy + (fy - ride.fy) * Math.min(1, dt * 9);      // the deck's edge is a step: taken softly
       cam.y = lerp(ride.oy, ride.fy, smooth(0, 0.75, ride.to));
-      cam.yaw = lerpAngle(ride.oyaw, d.yaw, smoother(0.3, 1, s)); cam.pitch = lerp(-0.13, -0.19, smooth(0, 0.5, s)) + 0.02 * smooth(0.6, 1, s);
+      cam.yaw = lerpAngle(ride.oyaw, d.yaw, smoother(0.3, 1, s)); cam.pitch = lerp(-0.13, -0.19, smooth(0, 0.5, s)) + 0.02 * smooth(0.6, 1, s) - 0.09 * Math.sin(Math.PI * smooth(0, 1.1, ride.to));      // leaning forward to stand up off the seat
       ride.seat = 1 - smooth(0, 0.9, ride.to); ride.bar = 0; ride.left = 0;
       if (ride.to >= OFF_S) ride.done = true;
       return ride;
     }
     // look: a number (-1..1, a glance to one side) or { yaw, pitch } in radians, which may be all the way round
     const lk = look && typeof look === "object" ? look : null;
-    cam.x = ex; cam.y = ey; cam.z = ez; cam.yaw = ride.yawUp + (lk ? lk.yaw || 0 : clamp(look || 0, -1, 1) * 1.35) + sway; cam.pitch = -0.13 + (lk ? lk.pitch || 0 : 0);
+    cam.x = ex; cam.y = ey; cam.z = ez; cam.yaw = ride.yawUp + (lk ? lk.yaw || 0 : clamp(look || 0, -1, 1) * 1.35) + sway; cam.pitch = -0.13 + (lk ? lk.pitch || 0 : 0) + ride.sw * 0.8;
     if (ride.phase === "ride1") {
       ride.t1 += dt;
       // Sitting down. The rider moves off along the chair's own path, gathering speed evenly from a
@@ -1005,9 +1029,10 @@
       if (tau < 1) {
         const V = chairPose(line, LOAD_S + CHAIR_SPEED * SIT * (tau * tau * tau - tau * tau * tau * tau / 2), ride.meet || (ride.meet = {})), vc = Math.cos(V.rot), vs = Math.sin(V.rot);
         cam.x = V.x + (lx * vc + lz * vs) * a; cam.z = V.z + (-lx * vs + lz * vc) * a;
-        cam.y = lerp(ride.sy, V.y - SEAT_DROP + SEAT_EYE, a) - 0.04 * Math.sin(Math.PI * tau);
+        cam.y = lerp(ride.sy, V.y - SEAT_DROP + SEAT_EYE, a) - 0.1 * Math.sin(Math.PI * tau);      // the knees bend to meet the seat
       }
-      cam.yaw = lerpAngle(ride.syaw, cam.yaw, a); cam.pitch = lerp(ride.spitch, cam.pitch, a);
+      if (tau >= 0.5) ride.sat = true;                                                              // the seat is under the rider now
+      cam.yaw = lerpAngle(ride.syaw, cam.yaw, a); cam.pitch = lerp(ride.spitch, cam.pitch, a) + 0.07 * Math.sin(Math.PI * tau);      // and the chair scoops them back a little
       ride.seat = a; ride.bar = smooth(2.2, 3.6, ride.t1);
       if (ride.t1 > 3.8) ride.phase = "ride2";
     }
@@ -1187,5 +1212,5 @@
     return trailList(w).filter(o => { let l = 0; for (const i of o.idx) if (done.has(i)) l += w.trails[i].len; return l >= SCORE.named * o.len; }).map(o => o.name);
   }
 
-  return { RACE, createRace, stepRace, racePar, raceMedal, ghostAt, DECK, deckY, CAT, createCat, stepCat, nearCat, TRICK, trickAir, trickName, trickPoints, SCORE, createScore, stepScore, trailList, riddenNames, LOAD_S, CABIN, BOOST, eatWaffle, createCrowd, stepCrowd, chairPose, chairU, startLift, stepLift, CHAIR_SPEED, CABLE_HALF, SEAT_DROP, SURFACE, createWorld, createRider, stepRider, autopilot, dropIn, hash2, vnoise, clamp, lerp, smooth, wrapPi, KIT, G, MASK_CELL, TREE_CELL, TREE_FILL, WIDTH, DIFF_NAME, CRASH_TIME };
+  return { OFF_GLIDE, RACE, createRace, stepRace, racePar, raceMedal, ghostAt, DECK, deckY, CAT, createCat, stepCat, nearCat, TRICK, trickAir, trickName, trickPoints, SCORE, createScore, stepScore, trailList, riddenNames, LOAD_S, CABIN, BOOST, eatWaffle, createCrowd, stepCrowd, chairPose, chairU, startLift, stepLift, CHAIR_SPEED, CABLE_HALF, SEAT_DROP, SURFACE, createWorld, createRider, stepRider, autopilot, dropIn, hash2, vnoise, clamp, lerp, smooth, wrapPi, KIT, G, MASK_CELL, TREE_CELL, TREE_FILL, WIDTH, DIFF_NAME, CRASH_TIME };
 });

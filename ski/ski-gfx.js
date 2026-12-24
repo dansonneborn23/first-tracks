@@ -21,7 +21,7 @@
   // sunOff is the sun's bearing relative to the way the mountain faces, so every resort is lit
   // across its slopes; sky, horizon and fog are radiances on the same scale as the sun.
   const CONDITIONS = {
-    bluebird: { label: "Bluebird", sunEl: 27, sunOff: 58, sun: [1.0, 0.94, 0.84], sunI: 3.3, zen: [0.1, 0.4, 1.7], hor: [0.95, 1.5, 2.45], amb: [0.42, 0.62, 1.05], ambI: 0.78, fog: [1.0, 1.5, 2.35], fogDen: 0.00006, exposure: 0.3, cloud: 0.32, flakes: 0.05, glit: 1.0, tint: [1.0, 0.99, 0.97] },
+    bluebird: { label: "Bluebird", sunEl: 27, sunOff: 58, sun: [1.0, 0.94, 0.84], sunI: 3.65, zen: [0.07, 0.31, 1.62], hor: [0.95, 1.5, 2.45], amb: [0.42, 0.62, 1.05], ambI: 0.7, fog: [1.0, 1.5, 2.35], fogDen: 0.00006, exposure: 0.3, cloud: 0.32, flakes: 0.05, glit: 1.0, tint: [1.0, 0.99, 0.97] },
     golden: { label: "Golden hour", sunEl: 9, sunOff: 24, sun: [1.0, 0.6, 0.27], sunI: 4.4, zen: [0.12, 0.3, 1.2], hor: [2.3, 1.25, 0.75], amb: [0.44, 0.48, 0.92], ambI: 0.85, fog: [1.5, 1.0, 0.85], fogDen: 0.00005, exposure: 0.36, cloud: 0.5, flakes: 0.04, glit: 1.6, tint: [1.03, 0.98, 0.94] },
     storm: { label: "Powder day", sunEl: 42, sunOff: 40, sun: [0.9, 0.92, 0.95], sunI: 1.25, zen: [0.62, 0.7, 0.84], hor: [0.92, 1.0, 1.14], amb: [0.8, 0.88, 1.02], ambI: 1.0, fog: [0.95, 1.03, 1.17], fogDen: 0.0011, exposure: 0.44, cloud: 1.0, flakes: 1.0, glit: 0.12, tint: [0.97, 0.99, 1.03] },
   };
@@ -30,7 +30,7 @@
   const GL_COMMON = `
     uniform vec3 uSun; uniform vec3 uSunCol; uniform vec3 uAmb; uniform vec3 uFogCol; uniform float uFogDen;
     uniform vec4 uMaskT; uniform vec4 uShadeT; uniform vec4 uBounds;
-    uniform sampler2D uMask; uniform sampler2D uShade; uniform vec4 uForest;
+    uniform sampler2D uMask; uniform sampler2D uShade; uniform vec4 uForest; uniform float uOv;
     const float PI = 3.14159265;
     float hardAt(float y) { return mix(uForest.z, uForest.w, smoothstep(uForest.x, uForest.y, y)); }   // share of bare hardwood or aspen
     vec2 maskUV(vec2 p) { return (p - uMaskT.xy) * uMaskT.zw + 0.5 * uMaskT.zw * ${C.MASK_CELL.toFixed(1)}; }
@@ -55,13 +55,13 @@
     void main() { vW = position; vN = normal; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`;
   const SNOW_FS = GL_COMMON + `
     varying vec3 vW; varying vec3 vN;
-    uniform float uFar; uniform vec3 uPatch; uniform float uGlit;
+    uniform float uFar; uniform vec3 uPatch; uniform float uGlit; uniform vec4 uMe;
     void main() {
       if (uFar > 0.5) { vec2 d = abs(vW.xz - uPatch.xy); if (max(d.x, d.y) < uPatch.z - 3.) discard; }
       vec3 N = normalize(vN);
       vec3 V = cameraPosition - vW; float dist = length(V); V /= dist;
       vec4 m = texture2D(uMask, maskUV(vW.xz));
-      float groom = m.r, trees = m.g, ice = m.a, hard = hardAt(vW.y);
+      float groom = m.r, trees = m.g, ice = m.a, hard = hardAt(vW.y) * (1. - 0.8 * uOv);
       vec3 Nd = N; float lanes = 0., trk = 0., cord = 0.;
       if (dist < 260.) {
         float slopeOk = smoothstep(0.03, 0.12, length(N.xz));
@@ -86,6 +86,10 @@
           Nd.xz += vec2(n0 - vn(q + vec2(0.4, 0.)), n0 - vn(q + vec2(0., 0.4))) * 0.8 * (1. - groom) * nearF;
           vec2 qp = vW.xz * 0.55; float p0 = vn(qp);                       // and soft pillows a couple of metres across
           Nd.xz += vec2(p0 - vn(qp + vec2(0.5, 0.)), p0 - vn(qp + vec2(0., 0.5))) * 0.7 * (1. - groom) * nearF;
+          if (dist < 45.) {                          // the wind's ripples across loose snow
+            vec2 wd = vec2(0.82, 0.57); float rp = dot(vW.xz, wd) * 7.5 + 3.5 * vn(vW.xz * 0.55) + 1.5 * vn(vW.xz * 2.3);
+            Nd.xz += wd * cos(rp) * 0.22 * (1. - groom) * (1. - smoothstep(18., 45., dist)) * (1. - smoothstep(0.5, 1.4, fwidth(rp)));
+          }
         }
         vec2 q2 = vW.xz * 0.37; float m0 = vn(q2);    // nothing is perfectly flat
         Nd.xz += vec2(m0 - vn(q2 + vec2(0.5, 0.)), m0 - vn(q2 + vec2(0., 0.5))) * 0.2 * (1. - smoothstep(120., 260., dist));
@@ -102,13 +106,17 @@
       }
       ts = max(clamp(ts * 1.45, 0., 1.), trees * 0.82) * (1. - 0.45 * hard);
       float lit = sh * (1. - 0.92 * ts);
+      if (uMe.w > 0.) {                              // the rider's own long shadow, from their feet away from the sun
+        vec2 a = uMe.xy - so * uMe.z, ab = -so * 1.75, pa = vW.xz - a; float h = clamp(dot(pa, ab) / max(dot(ab, ab), 1e-4), 0., 1.);
+        float w = 0.2 + 0.14 * h + 0.05 * uMe.z; lit *= 1. - uMe.w * 0.8 * (1. - smoothstep(w * 0.55, w * 1.5, length(pa - ab * h))) / (1. + 0.12 * uMe.z);
+      }
       vec3 alb = vec3(0.92, 0.945, 0.98) * (0.93 + 0.07 * vn(vW.xz * 0.06));
       // untouched snow is whiter and softly mottled; groomed snow a shade greyer, with the comb's lines in it
       alb *= (1. + 0.02 * lanes + 0.045 * cord) * mix(1. + 0.07 * (vn(vW.xz * 0.5) - 0.5), 0.945, groom) * (1. - 0.055 * trk);
       alb = mix(alb, vec3(0.6, 0.7, 0.8), ice * 0.5);
       vec3 col = alb * (uSunCol * wrap * lit + uAmb * (0.62 + 0.38 * Nd.y) * (1. - 0.35 * trees));
-      float ff = smoothstep(500., 1700., dist) * trees;
-      col = mix(col, mix(vec3(0.05, 0.085, 0.07), vec3(0.24, 0.2, 0.19), hard) * (uSunCol * wrap * sh * 0.8 + uAmb) + col * mix(0.22, 0.45, hard), ff * 0.8);
+      float ff = max(smoothstep(500., 1700., dist), uOv) * trees;      // uOv: the overview camera's solid forest
+      col = mix(col, (mix(vec3(0.05, 0.085, 0.07), vec3(0.24, 0.2, 0.19), hard) + uOv * vec3(0.012, 0.04, 0.004)) * (uSunCol * wrap * sh * 0.8 + uAmb) + col * mix(0.22, 0.45, hard), ff * mix(0.8, 0.96, uOv));
       if (dist < 240. && lit > 0.02) {
         vec3 H = normalize(V + uSun);
         float sheen = pow(max(dot(Nd, H), 0.), 60.) * 0.3 + pow(max(dot(N, H), 0.), 30.) * ice * 1.6;
@@ -131,16 +139,16 @@
     uniform vec3 uTreeC; uniform float uTreeline; uniform float uPine; uniform float uBark;
     void main() {
       float cd = distance(vW.xz, uTreeC.xy);
-      if (cd < uTreeC.z - 9. || cd > 2300.) discard;
+      if (cd < uTreeC.z - 9. || cd > 2300. + uOv * 1e5) discard;
       ivec2 c = ivec2(floor(vW.xz / ${C.TREE_CELL.toFixed(1)}));
       uint h = hash2(c);
       float a = float(h & 1023u) / 1023., b = float((h >> 10) & 1023u) / 1023., e = float((h >> 20) & 4095u) / 4095.;
       vec2 tc = (vec2(c) + 0.2 + 0.6 * vec2(a, b)) * ${C.TREE_CELL.toFixed(1)};
       if (distance(tc, uTreeC.xy) < uTreeC.z) discard;
-      if (e >= texture2D(uMask, maskUV(tc)).g * ${C.TREE_FILL.toFixed(2)} * (1. - smoothstep(1500., 2300., cd))) discard;
+      if (e >= texture2D(uMask, maskUV(tc)).g * ${C.TREE_FILL.toFixed(2)} * (1. - smoothstep(1500., 2300., cd) * (1. - uOv))) discard;
       int ia = int(h & 1023u), ib = int((h >> 10) & 1023u);
       float s = float((ia * 7 + ib * 3) % 1024) / 1023., gy = vW.y - vH;
-      bool bare = float((ia * 13 + ib * 5 + 300) % 1024) / 1023. < hardAt(gy);
+      bool bare = float((ia * 13 + ib * 5 + 300) % 1024) / 1023. < hardAt(gy) * (1. - 0.8 * uOv);
       bool pine = !bare && float((ia * 3 + ib * 11 + 77) % 1024) / 1023. < uPine;
       float ht = bare ? 9. + 8. * s : pine ? 10. + 9. * s : 8. + 9. * s;
       ht *= mix(1., 0.45, smoothstep(uTreeline - 160., uTreeline, gy));
@@ -306,9 +314,13 @@
       gl_FragColor = vec4(col, 1.);
     }`;
 
-  const TRACK_VS = `attribute float aA; varying float vA; varying vec3 vW; void main() { vA = aA; vW = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`;
-  const TRACK_FS = GL_COMMON + `varying float vA; varying vec3 vW; uniform float uTrackK;
-    void main() { if (vA < 0.01) discard; float sh = texture2D(uShade, shadeUV(vW.xz)).r; vec3 c = vec3(0.86, 0.9, 0.96) * uTrackK * (uSunCol * 0.2 * sh + uAmb * 0.62); gl_FragColor = vec4(fog(c, vW), vA); }`;
+  // aA: how strong the piece is, where across it (-1 to 1), and how far that way looks to the sun
+  const TRACK_VS = `attribute vec3 aA; varying vec3 vA; varying vec3 vW; void main() { vA = aA; vW = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`;
+  const TRACK_FS = GL_COMMON + `varying vec3 vA; varying vec3 vW; uniform float uTrackK;
+    void main() { if (vA.x < 0.01) discard; float sh = texture2D(uShade, shadeUV(vW.xz)).r, d = abs(vA.y);
+      float wall = smoothstep(0.3, 0.72, d) * (1. - smoothstep(0.78, 1., d)), face = -sign(vA.y) * vA.z;      // this wall faces the sun, or away
+      vec3 c = vec3(0.86, 0.9, 0.96) * uTrackK * (uSunCol * sh * (0.2 + 0.62 * wall * max(face, 0.)) + uAmb * (0.62 - 0.22 * wall * max(-face, 0.)));
+      gl_FragColor = vec4(fog(c, vW), vA.x * (1. - smoothstep(0.8, 1., d) * 0.85)); }`;
   const SPRAY_VS = `attribute vec3 aPS; varying vec2 vA; uniform float uScale;
     void main() { vA = aPS.yz; vec4 mv = viewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * mv; gl_PointSize = min(150., aPS.x * uScale / max(0.3, -mv.z)); }`;
   const SPRAY_FS = `varying vec2 vA; uniform vec3 uCol;
@@ -400,6 +412,24 @@
   // limbs with round joints. Each is three meshes: a jacket and a pair of pants that each take a
   // colour, and the rest (face, helmet, goggles, mitts, boots, skis or board) in vertex colours.
   // They face -z with their feet (or, sitting, their seat) at the origin.
+  // The player's own poses, as joints (feet at the origin, facing -z; knee and foot are mirrored left and
+  // right; turn swings the whole figure, for a board's side-on stance). base is standing; list is
+  // [0] a turn to the left, [1] a turn to the right, [2] a tuck, [3] in the air.
+  const skiTurn = (e) => ({ hip: [e * 0.05, 0.79, 0.07], sh: [-e * 0.09, 1.25, -0.23], head: [-e * 0.11, 1.47, -0.33], knee: [0.15, 0.45, -0.27],
+    elbow: e > 0 ? [[-0.44, 1.16, -0.2], [0.42, 0.96, -0.32]] : [[-0.42, 0.96, -0.32], [0.44, 1.16, -0.2]], hand: e > 0 ? [[-0.54, 1.14, -0.42], [0.5, 0.76, -0.52]] : [[-0.5, 0.76, -0.52], [0.54, 1.14, -0.42]] });
+  const ME_POSE = {
+    ski: { base: { hip: [0, 0.86, 0.05], sh: [0, 1.3, -0.2], head: [0, 1.52, -0.29], knee: [0.14, 0.5, -0.22], foot: [0.13, 0.02, 0], elbow: [[-0.36, 1.08, -0.24], [0.36, 1.08, -0.24]], hand: [[-0.42, 0.98, -0.46], [0.42, 0.98, -0.46]] }, list: [
+      skiTurn(-1), skiTurn(1),
+      { hip: [0, 0.62, 0.16], sh: [0, 0.9, -0.34], head: [0, 1.03, -0.52], knee: [0.14, 0.42, -0.3], elbow: [[-0.2, 0.72, -0.4], [0.2, 0.72, -0.4]], hand: [[-0.1, 0.82, -0.62], [0.1, 0.82, -0.62]] },
+      { hip: [0, 0.9, 0.02], sh: [0, 1.32, -0.12], head: [0, 1.54, -0.18], knee: [0.16, 0.56, -0.3], elbow: [[-0.46, 1.2, -0.1], [0.46, 1.2, -0.1]], hand: [[-0.66, 1.34, -0.14], [0.66, 1.34, -0.14]] },
+    ] },
+    board: { base: { hip: [0, 0.8, 0.03], hipW: 0.12, sh: [0, 1.24, -0.1], head: [0, 1.46, -0.14], knee: [0.3, 0.48, -0.16], foot: [0.27, 0.03, 0], elbow: [[-0.42, 1.06, -0.1], [0.42, 1.06, -0.1]], hand: [[-0.6, 1.0, -0.2], [0.6, 1.0, -0.2]], turn: -1.2 }, list: [
+      { hip: [0, 0.66, 0.2], sh: [0, 1.12, 0.0], head: [0, 1.34, -0.06], knee: [0.3, 0.46, -0.06], elbow: [[-0.46, 1.08, -0.22], [0.46, 1.08, -0.22]], hand: [[-0.66, 1.1, -0.42], [0.64, 1.1, -0.42]] },
+      { hip: [0, 0.73, -0.06], sh: [0, 1.17, -0.2], head: [0, 1.39, -0.25], knee: [0.3, 0.44, -0.27], elbow: [[-0.45, 1.0, -0.26], [0.45, 1.02, -0.24]], hand: [[-0.64, 0.9, -0.4], [0.62, 0.96, -0.34]] },
+      { hip: [0, 0.6, 0.05], sh: [0, 0.98, -0.14], head: [0, 1.18, -0.2], knee: [0.3, 0.4, -0.2], elbow: [[-0.34, 0.8, -0.18], [0.34, 0.8, -0.18]], hand: [[-0.3, 0.66, -0.3], [0.3, 0.66, -0.3]] },
+      { hip: [0, 0.84, 0.03], sh: [0, 1.28, -0.08], head: [0, 1.5, -0.12], knee: [0.3, 0.56, -0.2], elbow: [[-0.5, 1.18, -0.06], [0.5, 1.18, -0.06]], hand: [[-0.74, 1.3, -0.1], [0.74, 1.3, -0.1]] },
+    ] },
+  };
   function figureParts(me) {
     const up = new T.Vector3(0, 1, 0), q = new T.Quaternion(), d = new T.Vector3();
     const SKIN = [0.82, 0.6, 0.47], BLACK = [0.06, 0.065, 0.08], GREY = [0.42, 0.44, 0.48], LENS = [0.95, 0.45, 0.08];
@@ -407,22 +437,34 @@
       const F = { jacket: [], pants: [], rest: [] };
       const add = (grp, geo, col) => F[grp].push({ geo, col: col || [1, 1, 1] });
       const limb = (grp, a, b, r0, r1, col) => {
-        d.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]); const len = d.length(), g = new T.CylinderGeometry(r1, r0, len, 7, 1); g.translate(0, len / 2, 0);
+        d.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]); const len = d.length(), g = new T.CylinderGeometry(r1, r0, len, me ? 14 : 7, 1); g.translate(0, len / 2, 0);
         g.applyMatrix4(new T.Matrix4().makeRotationFromQuaternion(q.setFromUnitVectors(up, d.normalize()))); g.translate(a[0], a[1], a[2]); add(grp, g, col);
-        add(grp, new T.SphereGeometry(r1, 7, 5).translate(b[0], b[1], b[2]), col);
+        add(grp, new T.SphereGeometry(r1, me ? 14 : 7, me ? 9 : 5).translate(b[0], b[1], b[2]), col);
       };
-      const ball = (grp, p, r, col, sx, sy, sz) => { const g = new T.SphereGeometry(r, 9, 7); if (sx) g.scale(sx, sy, sz); g.translate(p[0], p[1], p[2]); add(grp, g, col); };
+      const ball = (grp, p, r, col, sx, sy, sz) => { const g = new T.SphereGeometry(r, me ? 16 : 9, me ? 12 : 7); if (sx) g.scale(sx, sy, sz); g.translate(p[0], p[1], p[2]); add(grp, g, col); };
       const box = (grp, w, h, dd, p, col, rx) => { const g = new T.BoxGeometry(w, h, dd); if (rx) g.rotateX(rx); g.translate(p[0], p[1], p[2]); add(grp, g, col); };
-      const P = pose, hip = P.hip, sh = P.sh, hd = P.head;
+      const P = pose, hip = P.hip, sh = P.sh, hd = P.head, bag = me ? 1 : 0;      // the player's own clothes hang looser
+      const CREAM = [0.93, 0.9, 0.8], TEAL = [0.1, 0.42, 0.5], LIP = [0.62, 0.36, 0.33];
       for (const e of [-1, 1]) {
         const k = P.knee, f = P.foot, hw = P.hipW || 0.1;
-        limb("pants", [e * hw, hip[1], hip[2]], [e * k[0], k[1], k[2]], 0.095, 0.075); limb("pants", [e * k[0], k[1], k[2]], [e * f[0], f[1] + 0.16, f[2]], 0.075, 0.065);
+        limb("pants", [e * hw, hip[1], hip[2]], [e * k[0], k[1], k[2]], 0.095 + 0.022 * bag, 0.075 + 0.026 * bag); limb("pants", [e * k[0], k[1], k[2]], [e * f[0], f[1] + 0.16 - 0.05 * bag, f[2]], 0.075 + 0.026 * bag, 0.065 + 0.045 * bag);
         box("rest", 0.12, 0.17, 0.3, [e * f[0], f[1] + 0.085, f[2] - 0.03], BLACK);
         const el = P.elbow[e < 0 ? 0 : 1], ha = P.hand[e < 0 ? 0 : 1], s0 = [e * 0.21, sh[1] - 0.03, sh[2]];
-        limb("jacket", s0, el, 0.065, 0.055); limb("jacket", el, ha, 0.055, 0.047); ball("rest", ha, 0.058, BLACK, 1, 1, 1.25);
+        limb("jacket", s0, el, 0.065 + 0.016 * bag, 0.055 + 0.014 * bag); limb("jacket", el, ha, 0.055 + 0.014 * bag, 0.047 + 0.012 * bag); ball("rest", ha, 0.058 + 0.008 * bag, BLACK, 1, 1, 1.25);
+        if (me) { const c0 = [0, 1, 2].map(i => el[i] + (ha[i] - el[i]) * 0.74), c1 = [0, 1, 2].map(i => el[i] + (ha[i] - el[i]) * 0.9); limb("rest", c0, c1, 0.068, 0.066, CREAM); }      // a cuff on each sleeve
       }
       ball("pants", hip, 0.135, null, 1.3, 0.85, 1.05);
-      limb("jacket", [hip[0], hip[1] + 0.03, hip[2]], [sh[0], sh[1] - 0.08, sh[2]], 0.16, 0.175); ball("jacket", [sh[0], sh[1] - 0.04, sh[2]], 0.135, null, 1.85, 0.85, 1.1);
+      limb("jacket", [hip[0], hip[1] + 0.03, hip[2]], [sh[0], sh[1] - 0.08, sh[2]], 0.16 + 0.03 * bag, 0.175 + 0.012 * bag);
+      if (me) {
+        const at = (t) => [hip[0] + (sh[0] - hip[0]) * t, hip[1] + (sh[1] - hip[1]) * t, hip[2] + (sh[2] - hip[2]) * t];
+        limb("jacket", [hip[0], hip[1] - 0.13, hip[2]], [hip[0], hip[1] + 0.05, hip[2]], 0.215, 0.192);            // the jacket's hem, hanging below the hips
+        limb("rest", at(0.5), at(0.6), 0.196, 0.196, CREAM); limb("rest", at(0.64), at(0.69), 0.195, 0.195, TEAL);      // two bands round the chest
+        ball("jacket", [sh[0], sh[1] + 0.0, sh[2] + 0.085], 0.1, null, 1.35, 0.8, 0.85);                         // a hood lying on the back
+        limb("rest", [sh[0], sh[1] - 0.01, sh[2]], [hd[0], hd[1] - 0.075, hd[2]], 0.07, 0.064, TEAL);                 // the scarf's wrap round the neck
+        ball("rest", [hd[0], hd[1] - 0.028, hd[2] - 0.095], 0.019, SKIN, 0.9, 1.1, 1.1); box("rest", 0.042, 0.009, 0.012, [hd[0], hd[1] - 0.062, hd[2] - 0.088], LIP);      // nose and mouth
+        ball("rest", [hd[0], hd[1] + 0.022, hd[2] - 0.072], 0.062, LENS, 1.42, 0.62, 0.62);                       // a rounded goggle lens
+        ball("rest", [hd[0], hd[1] + 0.16, hd[2] + 0.03], 0.04, CREAM);                                           // a bobble on top
+      } ball("jacket", [sh[0], sh[1] - 0.04, sh[2]], 0.135, null, 1.85, 0.85, 1.1);
       limb("rest", [sh[0], sh[1], sh[2]], [hd[0], hd[1] - 0.1, hd[2]], 0.05, 0.05, SKIN);
       ball("rest", hd, 0.1, SKIN, 0.92, 1.08, 1); ball("rest", [hd[0], hd[1] + 0.035, hd[2] + 0.02], 0.118, P.lid || BLACK, 1, 0.95, 1.08);
       box("rest", 0.165, 0.06, 0.06, [hd[0], hd[1] + 0.025, hd[2] - 0.085], LENS); box("rest", 0.2, 0.035, 0.2, [hd[0], hd[1] + 0.03, hd[2] - 0.01], BLACK);
@@ -451,21 +493,10 @@
         for (const v of list) { const gv = build(Object.assign({}, base, v)); for (const k in g0) { (g0[k].morphAttributes.position || (g0[k].morphAttributes.position = [])).push(gv[k].attributes.position); (g0[k].morphAttributes.normal || (g0[k].morphAttributes.normal = [])).push(gv[k].attributes.normal); } }
         return g0;
       };
-      const skiTurn = (e) => ({ hip: [e * 0.05, 0.79, 0.07], sh: [-e * 0.09, 1.25, -0.23], head: [-e * 0.11, 1.47, -0.33], knee: [0.15, 0.45, -0.27],
-        elbow: e > 0 ? [[-0.44, 1.16, -0.2], [0.42, 0.96, -0.32]] : [[-0.42, 0.96, -0.32], [0.44, 1.16, -0.2]], hand: e > 0 ? [[-0.54, 1.14, -0.42], [0.5, 0.76, -0.52]] : [[-0.5, 0.76, -0.52], [0.54, 1.14, -0.42]] });
+      const P = ME_POSE;
       return {
-        ski: morphs({ hip: [0, 0.86, 0.05], sh: [0, 1.3, -0.2], head: [0, 1.52, -0.29], knee: [0.14, 0.5, -0.22], foot: [0.13, 0.02, 0], elbow: [[-0.36, 1.08, -0.24], [0.36, 1.08, -0.24]], hand: [[-0.42, 0.98, -0.46], [0.42, 0.98, -0.46]], lid: [0.85, 0.85, 0.88],
-          extra: (box, limb, ball, P) => { for (const i of [0, 1]) { const h = P.hand[i], e = i ? 1 : -1; limb("rest", h, [h[0] + e * 0.08, h[1] - 0.48, h[2] + 1.01], 0.012, 0.012, GREY); } } }, [
-          skiTurn(-1), skiTurn(1),
-          { hip: [0, 0.62, 0.16], sh: [0, 0.9, -0.34], head: [0, 1.03, -0.52], knee: [0.14, 0.42, -0.3], elbow: [[-0.2, 0.72, -0.4], [0.2, 0.72, -0.4]], hand: [[-0.1, 0.82, -0.62], [0.1, 0.82, -0.62]] },
-          { hip: [0, 0.9, 0.02], sh: [0, 1.32, -0.12], head: [0, 1.54, -0.18], knee: [0.16, 0.56, -0.3], elbow: [[-0.46, 1.2, -0.1], [0.46, 1.2, -0.1]], hand: [[-0.66, 1.34, -0.14], [0.66, 1.34, -0.14]] },
-        ]),
-        board: morphs({ hip: [0, 0.8, 0.03], hipW: 0.12, sh: [0, 1.24, -0.1], head: [0, 1.46, -0.14], knee: [0.3, 0.48, -0.16], foot: [0.27, 0.03, 0], elbow: [[-0.42, 1.06, -0.1], [0.42, 1.06, -0.1]], hand: [[-0.6, 1.0, -0.2], [0.6, 1.0, -0.2]], lid: [0.85, 0.85, 0.88], turn: -1.2 }, [
-          { hip: [0, 0.66, 0.2], sh: [0, 1.12, 0.0], head: [0, 1.34, -0.06], knee: [0.3, 0.46, -0.06], elbow: [[-0.46, 1.08, -0.22], [0.46, 1.08, -0.22]], hand: [[-0.66, 1.1, -0.42], [0.64, 1.1, -0.42]] },
-          { hip: [0, 0.73, -0.06], sh: [0, 1.17, -0.2], head: [0, 1.39, -0.25], knee: [0.3, 0.44, -0.27], elbow: [[-0.45, 1.0, -0.26], [0.45, 1.02, -0.24]], hand: [[-0.64, 0.9, -0.4], [0.62, 0.96, -0.34]] },
-          { hip: [0, 0.6, 0.05], sh: [0, 0.98, -0.14], head: [0, 1.18, -0.2], knee: [0.3, 0.4, -0.2], elbow: [[-0.34, 0.8, -0.18], [0.34, 0.8, -0.18]], hand: [[-0.3, 0.66, -0.3], [0.3, 0.66, -0.3]] },
-          { hip: [0, 0.84, 0.03], sh: [0, 1.28, -0.08], head: [0, 1.5, -0.12], knee: [0.3, 0.56, -0.2], elbow: [[-0.5, 1.18, -0.06], [0.5, 1.18, -0.06]], hand: [[-0.74, 1.3, -0.1], [0.74, 1.3, -0.1]] },
-        ]),
+        ski: morphs(Object.assign({}, P.ski.base, { lid: [0.85, 0.85, 0.88], extra: (box, limb, ball, P) => { for (const i of [0, 1]) { const h = P.hand[i], e = i ? 1 : -1; limb("rest", h, [h[0] + e * 0.08, h[1] - 0.48, h[2] + 1.01], 0.012, 0.012, GREY); } } }), P.ski.list),
+        board: morphs(Object.assign({}, P.board.base, { lid: [0.85, 0.85, 0.88] }), P.board.list),
       };
     }
     return {
@@ -526,7 +557,7 @@
     // uniforms every world shader shares
     const U = {
       uSun: { value: new T.Vector3(0, 1, 0) }, uSunCol: { value: new T.Vector3(1, 1, 1) }, uAmb: { value: new T.Vector3(0.4, 0.5, 0.7) },
-      uFogCol: { value: new T.Vector3(0.7, 0.8, 0.9) }, uFogDen: { value: 0.0001 }, uTrackK: { value: 1 }, uMaskT: { value: new T.Vector4() }, uShadeT: { value: new T.Vector4() },
+      uFogCol: { value: new T.Vector3(0.7, 0.8, 0.9) }, uFogDen: { value: 0.0001 }, uOv: { value: 0 }, uMe: { value: new T.Vector4() }, uTrackK: { value: 1 }, uMaskT: { value: new T.Vector4() }, uShadeT: { value: new T.Vector4() },
       uBounds: { value: new T.Vector4() }, uMask: { value: null }, uShade: { value: null },
       uPatch: { value: new T.Vector3(0, 0, PATCH_HALF) }, uTreeC: { value: new T.Vector3(1e9, 1e9, TREE_R) }, uTreeline: { value: 1e6 }, uGlit: { value: 1 }, uTime: { value: 0 }, uTreeSnow: { value: 0.7 },
       uForest: { value: new T.Vector4(0, 1, 0, 0) }, uPine: { value: 0 }, uBark: { value: 0 }, uTwig: { value: twigTex() },
@@ -568,12 +599,15 @@
     // ---- the board and the skis: SkiGear's outline, a top sheet painted from the chosen design, a
     // sidewall and a steel edge, and bindings and boots so they read as the rider's own
     const gearKit = {};
+    // the base, seen in the air and in a grab: the design's own base colour, with a blaze and chevrons in white
+    const baseTex = canvasTex(128, 512, (c) => { c.fillStyle = "#9a9a9a"; c.fillRect(0, 0, 128, 512); c.fillStyle = "#ffffff"; c.beginPath(); c.moveTo(0, 150); c.lineTo(128, 60); c.lineTo(128, 150); c.lineTo(0, 240); c.fill();
+      c.strokeStyle = "#ffffff"; c.lineWidth = 14; for (let i = 0; i < 3; i++) { c.beginPath(); c.moveTo(14, 330 + i * 44); c.lineTo(64, 300 + i * 44); c.lineTo(114, 330 + i * 44); c.stroke(); } c.fillStyle = "#3a3a3a"; c.fillRect(0, 0, 6, 512); c.fillRect(122, 0, 6, 512); });
     for (const k of ["board", "ski"]) {
       const S = SkiGear.SHEET[k], cv = document.createElement("canvas"); cv.width = S.w; cv.height = S.h;
       const t = new T.CanvasTexture(cv); t.encoding = T.sRGBEncoding; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); t.flipY = false;
       gearKit[k] = { cv, tex: t, design: null,
-        top: new T.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0.12, roughness: 0.85 }),
-        base: new T.MeshStandardMaterial({ color: 0x222222, roughness: 0.5 }), side: new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 }),
+        top: new T.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0.12, roughness: 0.38 }),
+        base: new T.MeshStandardMaterial({ color: 0x222222, roughness: 0.32, map: baseTex }), side: new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 }),
         accent: new T.MeshStandardMaterial({ color: 0xff9a4d, roughness: 0.42, metalness: 0.15, side: T.DoubleSide }), boot: new T.MeshStandardMaterial({ color: 0x222222, roughness: 0.7 }) };
     }
     const steelM = new T.MeshStandardMaterial({ color: 0xc9ced6, roughness: 0.28, metalness: 0.85 }), rubberM = new T.MeshStandardMaterial({ color: 0x121316, roughness: 0.8 });
@@ -587,7 +621,7 @@
       { const pos = [], uv = [], idx = [], bpos = [], bidx = [];
         for (let i = 0; i <= NL; i++) for (let j = 0; j <= NW; j++) { const t = ts[i], x = hw * SkiGear.halfWidth(kind, t) * (2 * j / NW - 1), y = yOf(t), z = -hl + t * len; pos.push(x, y, z); bpos.push(x, y - thick, z); uv.push(0.5 + x / wid, t); }
         for (let i = 0; i < NL; i++) for (let j = 0; j < NW; j++) { const a = i * (NW + 1) + j, b = a + NW + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); bidx.push(a, a + 1, b, b, a + 1, b + 1); }
-        grp.add(mk(pos, uv, idx, K.top), mk(bpos, null, bidx, K.base)); }
+        grp.add(mk(pos, uv, idx, K.top), mk(bpos, uv, bidx, K.base)); }
       for (const [y0, y1, mat, out] of [[0, 0.62, K.side, 0], [0.62, 1, steelM, 0.0015]]) {
         const pos = [], idx = [];
         for (const s of [-1, 1]) { const o = pos.length / 3; for (let i = 0; i <= NL; i++) { const t = ts[i], x = s * (hw * SkiGear.halfWidth(kind, t) + out), y = yOf(t), z = -hl + t * len; pos.push(x, y - thick * y0, z, x, y - thick * y1, z); }
@@ -626,12 +660,12 @@
       for (const [dx, dz] of [[0.022, 0.022], [-0.022, 0.022], [0.022, -0.022], [-0.022, -0.022]]) part(f, new T.CylinderGeometry(0.006, 0.006, 0.012, 8), steelM, 0.01 + dx, 0.031, dz);
       part(f, new T.BoxGeometry(0.02, 0.06, 0.15), strapM, -0.152, 0.055, 0);                                        // heel cup
       for (const s of [-1, 1]) part(f, new T.BoxGeometry(0.15, 0.045, 0.012), strapM, -0.08, 0.05, s * 0.074);
-      part(f, new T.CylinderGeometry(0.074, 0.084, 0.23, 12, 1, true, Math.PI * 1.08, Math.PI * 0.84), K.accent, -0.075, 0.19, 0, 0, 0, -0.16);   // highback
-      part(f, new T.BoxGeometry(0.012, 0.2, 0.05), strapM, -0.158, 0.19, 0, 0, 0, -0.16);                              // highback spine
+      part(f, new T.CylinderGeometry(0.074, 0.084, 0.23, 12, 1, true, Math.PI * 1.08, Math.PI * 0.84), K.accent, -0.055, 0.19, 0, 0, 0, -0.36);   // highback, set well forward (the lean a rider dials in to hold a heel edge)
+      part(f, new T.BoxGeometry(0.012, 0.2, 0.05), strapM, -0.136, 0.19, 0, 0, 0, -0.36);                              // highback spine
       part(f, new T.BoxGeometry(0.3, 0.03, 0.112), rubberM, 0.0, 0.043, 0);                                           // boot sole
       part(f, new T.SphereGeometry(0.075, 16, 12), K.boot, 0.015, 0.1, 0).scale.set(1.95, 0.9, 0.76);                  // boot foot
       part(f, new T.SphereGeometry(0.056, 14, 10), rubberM, 0.108, 0.078, 0).scale.set(1.0, 0.82, 0.98);               // toe cap
-      part(f, new T.CylinderGeometry(0.06, 0.068, 0.13, 14), K.boot, -0.075, 0.17, 0, 0, 0, -0.14);                    // boot cuff
+      part(f, new T.CylinderGeometry(0.06, 0.068, 0.13, 14), K.boot, -0.058, 0.17, 0, 0, 0, -0.32);                    // boot cuff, flexed forward with it
       part(f, new T.BoxGeometry(0.1, 0.012, 0.03), K.accent, 0.03, 0.166, 0, 0, 0, -0.5);                              // tongue
       for (let i = 0; i < 5; i++) part(f, new T.BoxGeometry(0.008, 0.008, 0.062), K.accent, -0.02 + i * 0.024, 0.176 - i * 0.012, 0, 0, 0, -0.5);   // laces
       part(f, new T.CylinderGeometry(0.017, 0.017, 0.012, 12), steelM, -0.082, 0.2, 0.066, Math.PI / 2, 0, 0);          // the dial on the cuff
@@ -702,12 +736,80 @@
     const skiL = mkSki(-1), skiR = mkSki(1);
     boardMesh.userData.bind = boardBind;
     for (const o of [boardMesh, skiL, skiR]) { const at = o.position.clone(), b = o.userData.bind; o.position.set(0, 0, 0); fold(o); fold(b); o.add(b); binds.push(b); o.position.copy(at); }
+    const boardDeck = new T.Group(); for (const c of boardMesh.children.slice()) if (c !== boardBind) boardDeck.add(c); boardMesh.add(boardDeck);      // from the rider's eyes the deck is set forward, to be seen; from outside it is moved back under the feet
+    // snow that has stuck: packed round the bindings and lying on the nose and tail
+    { const snowM = new T.MeshStandardMaterial({ color: 0xf4f7fc, roughness: 1 }), lump = (o, x, y, z, sx, sy, sz) => { const m = new T.Mesh(new T.SphereGeometry(1, 8, 6), snowM); m.position.set(x, y, z); m.scale.set(sx, sy, sz); o.add(m); };
+      for (const [x, z, sx, sz] of [[-0.06, -0.14, 0.05, 0.035], [0.07, 0.13, 0.045, 0.03], [-0.07, 0.4, 0.04, 0.05], [0.06, 0.62, 0.05, 0.03], [0.0, -0.42, 0.07, 0.05], [-0.04, 0.8, 0.06, 0.045], [0.05, -0.3, 0.03, 0.04]]) lump(boardMesh, x, 0.012, z, sx, 0.012, sz);
+      for (const o of [skiL, skiR]) for (const [z, sz] of [[-0.42, 0.06], [0.34, 0.05], [-0.16, 0.03]]) lump(o, 0, 0.012, z, 0.03, 0.01, sz); }
     gear.add(boardMesh, skiL, skiR);
     // ---- the rider's whole figure, shown only when the view pulls out behind them in the air. It turns
     // about its middle (meIn hangs below the pivot), and wears the real board or skis.
     const ghostG = new T.Group(), ghostIn = new T.Group(), ghostKit = {}, GZ = new T.Vector3(0, 0, 1); ghostG.add(ghostIn); ghostG.visible = false; scene.add(ghostG);
     const me = new T.Group(), meIn = new T.Group(), ME_MID = 0.85; meIn.position.y = -ME_MID; me.add(meIn); me.visible = false; scene.add(me);
     const meKit = {};
+    const riderJ = { hip: [0, 0, 0], sh: [0, 0, 0], head: [0, 0, 0], knee: [0, 0, 0], foot: [0, 0, 0], elbow: [[0, 0, 0], [0, 0, 0]], hand: [[0, 0, 0], [0, 0, 0]] };
+    const rider = typeof SkiRider !== "undefined" ? SkiRider.create(T, "ski/rider/rider.gltf", (R) => { for (const k in meKit) for (const m of meKit[k].children) m.visible = false; R.setColors(jm.color.getHex(), pm.color.getHex(), g.look); }) : null;
+    if (rider) meIn.add(rider.group);
+    function poseRider(kit) {                      // the same blend of poses the drawn figure makes, handed to the model as joints
+      const P = ME_POSE[kit === "ski" ? "ski" : "board"], b = P.base, mix3 = (key, out, i) => { const a = i == null ? b[key] : b[key][i]; for (let c = 0; c < 3; c++) { let v = a[c]; for (let m = 0; m < 4; m++) { const o = P.list[m][key]; if (o) v += mp.v[m] * ((i == null ? o : o[i])[c] - a[c]); } out[c] = v; } };
+      for (const key of ["hip", "sh", "head", "knee", "foot"]) mix3(key, riderJ[key]);
+      for (const i of [0, 1]) { mix3("elbow", riderJ.elbow[i], i); mix3("hand", riderJ.hand[i], i); }
+      rider.pose(riderJ, b.turn || 0, kit);
+    }
+    // A scarf that streams out behind the figure: a ribbon of a few pieces, laid out afresh each frame from
+    // the neck back along the way the air is passing, flapping more toward its end.
+    const SCARF_N = 18, SCARF_L = 0.052, FRINGE = 9, SV = (SCARF_N + 1) * 2 + FRINGE * 4, scarfPos = new Float32Array(SV * 3), scarfCol = new Float32Array(SV * 3), scarfUV = new Float32Array(SV * 2), scarfGeo = new T.BufferGeometry(), scarfC = [0.1, 0.42, 0.5, 0.93, 0.93, 0.9];      // scarfC: its two colours (the outfit sets them)
+    { const idx = []; for (let i = 0; i < SCARF_N; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+      for (let i = 0; i <= SCARF_N; i++) { scarfUV[i * 4] = 0; scarfUV[i * 4 + 1] = i * 0.5; scarfUV[i * 4 + 2] = 1; scarfUV[i * 4 + 3] = i * 0.5; }
+      // the fringe: a row of tassels off the last edge, each a sliver of its own
+      for (let k = 0; k < FRINGE; k++) { const a = (SCARF_N + 1) * 2 + k * 4; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); for (let q = 0; q < 4; q++) { scarfUV[(a + q) * 2] = 0.5; scarfUV[(a + q) * 2 + 1] = 0.26; } }
+      scarfGeo.setAttribute("position", new T.BufferAttribute(scarfPos, 3).setUsage(T.DynamicDrawUsage)); scarfGeo.setAttribute("color", new T.BufferAttribute(scarfCol, 3).setUsage(T.DynamicDrawUsage)); scarfGeo.setAttribute("uv", new T.BufferAttribute(scarfUV, 2)); scarfGeo.setIndex(idx); }
+    // knitting: columns of stitches, each a little V, lighter on its ridge and dark between
+    const knitTex = canvasTex(64, 64, (c) => { c.fillStyle = "#8f8f8f"; c.fillRect(0, 0, 64, 64); for (let x = 0; x < 8; x++) { c.fillStyle = "#6a6a6a"; c.fillRect(x * 8, 0, 1.5, 64); for (let y = 0; y < 8; y++) { c.strokeStyle = "#f4f4f4"; c.lineWidth = 2.2; c.lineCap = "round"; c.beginPath(); c.moveTo(x * 8 + 1.8, y * 8 + 1); c.lineTo(x * 8 + 4.6, y * 8 + 6); c.lineTo(x * 8 + 7.2, y * 8 + 1); c.stroke(); } } });
+    knitTex.wrapS = knitTex.wrapT = T.RepeatWrapping; knitTex.repeat.set(1.5, 1); knitTex.encoding = T.LinearEncoding;
+    const scarf = new T.Mesh(scarfGeo, new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, map: knitTex })); scarf.frustumCulled = false; scarf.visible = false; scene.add(scarf);
+    const scarfV = new T.Vector3(), scN = new Float32Array((SCARF_N + 1) * 3), scO = new Float32Array((SCARF_N + 1) * 3), scT = new T.Vector3(), scW = new T.Vector3(), scU = new T.Vector3(); let scarfT = 0, scarfOn = false;
+    // The scarf is a chain: its first link is tied at the neck and each of the others is carried by its own
+    // motion, slowed by the air, pulled down a little, shaken more the faster the rider goes, and held to the
+    // link before it. So it trails back at speed, swings wide when the rider turns, and hangs when they stop.
+    function flyScarf(r, time) {
+      scarf.visible = me.visible && !g.visit && !g.cat; U.uMe.value.set(r.x, r.z, Math.max(0, r.y - g.world.height(r.x, r.z)), scarf.visible && !r.lift ? 1 : 0);
+      if (!scarf.visible) { scarfOn = false; return; }
+      const dt = C.clamp(time - scarfT, 0, 0.05); scarfT = time;
+      const hs = Math.hypot(r.vx, r.vz), wk = Math.min(1, hs / 9), bx = hs > 0.5 ? -r.vx / hs : -Math.sin(r.yaw), bz = hs > 0.5 ? -r.vz / hs : Math.cos(r.yaw);
+      if (rider && rider.ready && rider.neck(scarfV)) scarfV.y += 0.03; else scarfV.set(0, 0.4, 0).applyQuaternion(me.quaternion).add(me.position);
+      scarfV.x += bx * 0.07; scarfV.z += bz * 0.07;
+      if (!scarfOn || Math.hypot(scN[0] - scarfV.x, scN[2] - scarfV.z) > 3) { scarfOn = true; for (let i = 0; i <= SCARF_N; i++) { scN[3 * i] = scO[3 * i] = scarfV.x + bx * i * SCARF_L; scN[3 * i + 1] = scO[3 * i + 1] = scarfV.y - i * 0.01; scN[3 * i + 2] = scO[3 * i + 2] = scarfV.z + bz * i * SCARF_L; } }
+      scN[0] = scarfV.x; scN[1] = scarfV.y; scN[2] = scarfV.z;
+      const keep = Math.exp(-dt * 5.5), fall = 7 * (1 - 0.8 * wk);
+      for (let i = 1; i <= SCARF_N; i++) {
+        const o = 3 * i, u = i / SCARF_N, sh = wk * u * 26 * dt * dt;
+        for (let c = 0; c < 3; c++) { const p = scN[o + c], v = (p - scO[o + c]) * keep; scO[o + c] = p; scN[o + c] = p + v; }
+        scN[o + 1] += (-fall + wk * 2.2 * Math.sin(time * 9.3 - i * 0.8)) * dt * dt + sh * Math.sin(time * 15 - i * 1.1) * 0.5;
+        scN[o] += -bz * sh * Math.sin(time * 12.1 - i * 0.9 + 1.3); scN[o + 2] += bx * sh * Math.sin(time * 12.1 - i * 0.9 + 1.3);
+      }
+      for (let pass = 0; pass < 2; pass++) for (let i = 1; i <= SCARF_N; i++) {
+        const o = 3 * i, dx = scN[o] - scN[o - 3], dy = scN[o + 1] - scN[o - 2], dz = scN[o + 2] - scN[o - 1], d = Math.hypot(dx, dy, dz) || 1e-6, k = SCARF_L / d;
+        scN[o] = scN[o - 3] + dx * k; scN[o + 1] = scN[o - 2] + dy * k; scN[o + 2] = scN[o - 1] + dz * k;
+      }
+      const k = 0.5 / litExp, su = U.uSun.value, sl = Math.hypot(su.x, su.y, su.z) || 1; scarf.material.color.setRGB(k, k, k);
+      for (let i = 0; i <= SCARF_N; i++) {
+        const o = 3 * i, a = Math.max(0, i - 1) * 3, b = Math.min(SCARF_N, i + 1) * 3, u = i / SCARF_N;
+        scT.set(scN[b] - scN[a], scN[b + 1] - scN[a + 1], scN[b + 2] - scN[a + 2]).normalize(); scW.set(0, 1, 0).addScaledVector(scT, -scT.y); if (scW.lengthSq() < 1e-4) scW.set(1, 0, 0); scW.normalize();
+        scW.applyAxisAngle(scT, u * (0.9 * Math.sin(time * 3.1 - i * 0.45) + 0.5 * Math.sin(time * 1.3 + i * 0.3)) * (0.4 + 0.6 * wk));      // it twists along its length
+        scU.crossVectors(scT, scW); const lit = 0.5 + 0.5 * Math.abs(scU.x * su.x + scU.y * su.y + scU.z * su.z) / sl, hw = 0.056 * (1 - 0.1 * u) * (i === 0 ? 0.6 : 1), q = i * 6;
+        scarfPos[q] = scN[o] + scW.x * hw; scarfPos[q + 1] = scN[o + 1] + scW.y * hw; scarfPos[q + 2] = scN[o + 2] + scW.z * hw; scarfPos[q + 3] = scN[o] - scW.x * hw; scarfPos[q + 4] = scN[o + 1] - scW.y * hw; scarfPos[q + 5] = scN[o + 2] - scW.z * hw;
+        const o2 = (i % 6) >= 4 || i >= SCARF_N - 1 ? 3 : 0, cr = scarfC[o2] * lit, cg = scarfC[o2 + 1] * lit, cb = scarfC[o2 + 2] * lit; scarfCol[q] = scarfCol[q + 3] = cr; scarfCol[q + 1] = scarfCol[q + 4] = cg; scarfCol[q + 2] = scarfCol[q + 5] = cb;
+        if (i === SCARF_N) for (let f = 0; f < FRINGE; f++) {          // the tassels hang off the end, each swinging a little on its own
+          const a = ((SCARF_N + 1) * 2 + f * 4) * 3, at = (f + 0.5) / FRINGE * 2 - 1, wg = Math.sin(time * 9 + f * 1.7) * 0.012 * (0.3 + wk), len = 0.075 + 0.012 * Math.sin(f * 2.3), tw = hw / FRINGE * 0.62;
+          const bx2 = scN[o] + scW.x * hw * at, by2 = scN[o + 1] + scW.y * hw * at, bz2 = scN[o + 2] + scW.z * hw * at, ex = scT.x * len + scU.x * wg + scW.x * at * 0.012, ey = scT.y * len + scU.y * wg - 0.02 * (1 - wk), ez = scT.z * len + scU.z * wg + scW.z * at * 0.012;
+          scarfPos[a] = bx2 + scW.x * tw; scarfPos[a + 1] = by2 + scW.y * tw; scarfPos[a + 2] = bz2 + scW.z * tw; scarfPos[a + 3] = bx2 - scW.x * tw; scarfPos[a + 4] = by2 - scW.y * tw; scarfPos[a + 5] = bz2 - scW.z * tw;
+          scarfPos[a + 6] = bx2 + ex + scW.x * tw * 0.5; scarfPos[a + 7] = by2 + ey + scW.y * tw * 0.5; scarfPos[a + 8] = bz2 + ez + scW.z * tw * 0.5; scarfPos[a + 9] = bx2 + ex - scW.x * tw * 0.5; scarfPos[a + 10] = by2 + ey - scW.y * tw * 0.5; scarfPos[a + 11] = bz2 + ez - scW.z * tw * 0.5;
+          for (let v = 0; v < 4; v++) { scarfCol[a + v * 3] = scarfC[3] * lit; scarfCol[a + v * 3 + 1] = scarfC[4] * lit; scarfCol[a + v * 3 + 2] = scarfC[5] * lit; }
+        }
+      }
+      scarfGeo.attributes.position.needsUpdate = true; scarfGeo.attributes.color.needsUpdate = true;
+    }
     const jm = new T.MeshLambertMaterial({ color: 0xc4471c, morphTargets: true, morphNormals: true }), pm = new T.MeshLambertMaterial({ color: 0x222a36, morphTargets: true, morphNormals: true });      // the rider's own jacket and pants (setOutfit)
     { const F = figureParts(true), rm = new T.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, morphTargets: true, morphNormals: true });
       for (const k in F) { const grp = new T.Group(); grp.add(new T.Mesh(F[k].jacket, jm), new T.Mesh(F[k].pants, pm), new T.Mesh(F[k].rest, rm)); for (const m of grp.children) m.frustumCulled = false; meIn.add(grp); meKit[k] = grp; }
@@ -718,6 +820,7 @@
         if (k === "ski") for (const s of [-1, 1]) grp.add(new T.Mesh(new T.BoxGeometry(0.1, 0.02, 1.7).translate(s * 0.14, 0.01, -0.1), gm)); else grp.add(new T.Mesh(new T.BoxGeometry(0.28, 0.025, 1.5).translate(0, 0.012, -0.25), gm));
         for (const m of grp.children) { m.frustumCulled = false; m.renderOrder = 3; } grp.visible = false; ghostIn.add(grp); ghostKit[k] = grp;
       } }
+    const meN = new T.Vector3(0, 1, 0), meQ3 = new T.Quaternion(); let sprayAir = false, sprayBurst = 0;
     const meQ = new T.Quaternion(), meQ2 = new T.Quaternion(), AX = new T.Vector3(1, 0, 0);
     // o: { x, y, z, yaw, lean, down, kit } from SkiCore.ghostAt, or null for no ghost
     const setGhost = function (o) {
@@ -763,7 +866,7 @@
       const k = kind === "ski" ? "ski" : "board", K = gearKit[k], d = SkiGear.byId(id);
       if (K.design === d.id) return; K.design = d.id;
       SkiGear.paint(K.cv.getContext("2d"), K.cv.width, K.cv.height, d.id, k); K.tex.needsUpdate = true;
-      K.base.color.set(d.base).convertSRGBToLinear(); K.side.color.set(d.side).convertSRGBToLinear(); K.accent.color.set(d.accent).convertSRGBToLinear(); K.boot.color.set(d.boot).convertSRGBToLinear();
+      K.base.color.set(d.base).convertSRGBToLinear().multiplyScalar(1.6).addScalar(0.05); K.side.color.set(d.side).convertSRGBToLinear(); K.accent.color.set(d.accent).convertSRGBToLinear(); K.boot.color.set(d.boot).convertSRGBToLinear();
     };
     setDesign("board", SkiGear.DESIGNS[0].id); setDesign("ski", SkiGear.DESIGNS[0].id);
     // ---- photographs (logs, the server) and the cabin's indoor materials. The indoor ones are unlit and
@@ -836,6 +939,46 @@
     sprayGeo.setAttribute("position", new T.BufferAttribute(sp.pos, 3).setUsage(T.DynamicDrawUsage)); sprayGeo.setAttribute("aPS", new T.BufferAttribute(sp.ps, 3).setUsage(T.DynamicDrawUsage));
     const sprayM = new T.ShaderMaterial({ vertexShader: SPRAY_VS, fragmentShader: SPRAY_FS, uniforms: { uScale: { value: 600 }, uCol: { value: new T.Vector3(1, 1, 1) } }, transparent: true, depthWrite: false });
     const spray = new T.Points(sprayGeo, sprayM); spray.frustumCulled = false; spray.renderOrder = 5; scene.add(spray);
+    // Seen from outside, a hard turn throws a sheet of snow off the edge: a ribbon whose foot stays where the
+    // edge cut and whose top is flung out and up, falls back, and breaks into holes as it thins.
+    const SHEET_N = 72, sheet = { pos: new Float32Array(SHEET_N * 6), a: new Float32Array(SHEET_N * 8), vel: new Float32Array(SHEET_N * 3), life: new Float32Array(SHEET_N), a0: new Float32Array(SHEET_N), head: 0, u: 0, on: false };
+    const sheetGeo = new T.BufferGeometry();
+    { const idx = []; for (let i = 0; i < SHEET_N; i++) { const a = i * 2, b = ((i + 1) % SHEET_N) * 2; idx.push(a, a + 1, b, a + 1, b + 1, b); }
+      for (let i = 0; i < SHEET_N; i++) { sheet.a[i * 8 + 1] = 0; sheet.a[i * 8 + 5] = 1; }
+      sheetGeo.setAttribute("position", new T.BufferAttribute(sheet.pos, 3).setUsage(T.DynamicDrawUsage)); sheetGeo.setAttribute("aA", new T.BufferAttribute(sheet.a, 4).setUsage(T.DynamicDrawUsage)); sheetGeo.setIndex(idx); }
+    const sheetM = new T.ShaderMaterial({ vertexShader: `attribute vec4 aA; varying vec4 vA; void main() { vA = aA; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`,
+      fragmentShader: GL_COMMON + `varying vec4 vA; uniform vec3 uCol;
+        void main() { float v = vA.y, age = vA.z, n = vn(vec2(vA.w * 2.2, v * 4. - age * 3.)) * 0.6 + vn(vec2(vA.w * 6.5, v * 11. - age * 5.)) * 0.4;
+          float a = vA.x * (1. - age) * pow(1. - v, 0.7) * smoothstep(0., 0.12, v) * smoothstep(-0.25, 0.3, n - 0.2 - 0.5 * max(v, age));
+          if (a < 0.004) discard; gl_FragColor = vec4(uCol * (0.82 + 0.3 * v), min(a, 0.92)); }`,
+      uniforms: Object.assign({}, U, { uCol: sprayM.uniforms.uCol }), transparent: true, depthWrite: false, side: T.DoubleSide });
+    const sheetMesh = new T.Mesh(sheetGeo, sheetM); sheetMesh.frustumCulled = false; sheetMesh.renderOrder = 5; scene.add(sheetMesh);
+    function throwSheet(r, dt) {
+      const S = sheet, seen = g.view !== "eye" && !g.menu && !g.visit && !g.cat; sheetMesh.visible = seen; if (!seen || !(dt > 0)) return;
+      dt = Math.min(dt, 0.05);
+      for (let i = 0; i < SHEET_N; i++) {
+        if (S.life[i] <= 0) continue;
+        S.life[i] -= dt; const o = i * 6 + 3, d = Math.exp(-dt * 1.7), age = 1 - Math.max(0, S.life[i]) / 0.95;
+        S.vel[i * 3] *= d; S.vel[i * 3 + 2] *= d; S.vel[i * 3 + 1] = S.vel[i * 3 + 1] * d - 5.2 * dt;
+        S.pos[o] += S.vel[i * 3] * dt; S.pos[o + 1] = Math.max(S.pos[i * 6 + 1] + 0.03, S.pos[o + 1] + S.vel[i * 3 + 1] * dt); S.pos[o + 2] += S.vel[i * 3 + 2] * dt;
+        S.a[i * 8] = S.a[i * 8 + 4] = S.life[i] > 0 ? S.a0[i] : 0; S.a[i * 8 + 2] = S.a[i * 8 + 6] = age;
+      }
+      const amount = r.lift || r.crash || r.air ? 0 : r.spray * Math.min(1, r.speed / 6), live = amount > 0.12;
+      if (live || S.on) {
+        const i = S.head; S.head = (i + 1) % SHEET_N; S.u += 0.16;
+        const fx = Math.sin(r.yaw), fz = -Math.cos(r.yaw), rx = -fz, rz = fx, out = r.brake > 0.3 ? 0 : (r.lean > 0 ? -1 : 1), pow = 0.55 + (1 - r.groom) * 0.9, wide = r.kit === "ski" ? 0.3 : 0.5;
+        const bx = r.x + rx * -out * wide * 0.5 - fx * 0.3, bz = r.z + rz * -out * wide * 0.5 - fz * 0.3, by = g.world.height(bx, bz) + 0.02, o = i * 6;
+        S.pos[o] = S.pos[o + 3] = bx; S.pos[o + 1] = by; S.pos[o + 4] = by + 0.04; S.pos[o + 2] = S.pos[o + 5] = bz;
+        const k = (2.2 + 3.4 * amount) * pow;
+        S.vel[i * 3] = r.vx * 0.3 + rx * out * k + fx * r.brake * 3; S.vel[i * 3 + 1] = (2.3 + 2.6 * amount) * pow; S.vel[i * 3 + 2] = r.vz * 0.3 + rz * out * k + fz * r.brake * 3;
+        S.life[i] = live ? 0.95 : 0; S.a0[i] = live ? Math.min(1, 0.35 + amount) * Math.min(1, pow) : 0;      // a dead row closes the sheet off
+        S.a[i * 8] = S.a[i * 8 + 4] = S.a0[i]; S.a[i * 8 + 2] = S.a[i * 8 + 6] = 0; S.a[i * 8 + 3] = S.a[i * 8 + 7] = S.u;
+        const n = S.head * 6; for (let c = 0; c < 6; c++) S.pos[n + c] = S.pos[o + (c % 3)];      // the oldest row folds on to the newest, so nothing stretches round the ring
+        S.life[S.head] = 0; S.a[S.head * 8] = S.a[S.head * 8 + 4] = 0;
+        S.on = live;
+      }
+      sheetGeo.attributes.position.needsUpdate = true; sheetGeo.attributes.aA.needsUpdate = true;
+    }
     const FLAKES = 6000, fp = new Float32Array(FLAKES * 3), fs = new Float32Array(FLAKES);
     for (let i = 0; i < FLAKES; i++) { fp[3 * i] = Math.random(); fp[3 * i + 1] = Math.random(); fp[3 * i + 2] = Math.random(); fs[i] = i / FLAKES; }
     const flakeGeo = new T.BufferGeometry(); flakeGeo.setAttribute("position", new T.BufferAttribute(fp, 3)); flakeGeo.setAttribute("aSeed", new T.BufferAttribute(fs, 1));
@@ -845,9 +988,9 @@
     // ---- the line the rider leaves in the snow: one ribbon for a board, two for skis
     const trackM = new T.ShaderMaterial({ vertexShader: TRACK_VS, fragmentShader: TRACK_FS, uniforms: U, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, side: T.DoubleSide });
     const tracks = [0, 1].map(() => {
-      const pos = new Float32Array(TRACK_N * 12), al = new Float32Array(TRACK_N * 4), idx = new Uint16Array(TRACK_N * 6);
+      const pos = new Float32Array(TRACK_N * 12), al = new Float32Array(TRACK_N * 12), idx = new Uint16Array(TRACK_N * 6);
       for (let i = 0; i < TRACK_N; i++) idx.set([4 * i, 4 * i + 1, 4 * i + 2, 4 * i + 1, 4 * i + 3, 4 * i + 2], 6 * i);
-      const geo = new T.BufferGeometry(); geo.setAttribute("position", new T.BufferAttribute(pos, 3).setUsage(T.DynamicDrawUsage)); geo.setAttribute("aA", new T.BufferAttribute(al, 1).setUsage(T.DynamicDrawUsage)); geo.setIndex(new T.BufferAttribute(idx, 1));
+      const geo = new T.BufferGeometry(); geo.setAttribute("position", new T.BufferAttribute(pos, 3).setUsage(T.DynamicDrawUsage)); geo.setAttribute("aA", new T.BufferAttribute(al, 3).setUsage(T.DynamicDrawUsage)); geo.setIndex(new T.BufferAttribute(idx, 1));
       const mesh = new T.Mesh(geo, trackM); mesh.frustumCulled = false; mesh.renderOrder = 0; scene.add(mesh);
       return { pos, al, geo, next: 0, has: false, full: true, lx: 0, ly: 0, lz: 0, rx: 0, ry: 0, rz: 0 };
     });
@@ -858,18 +1001,18 @@
       if (d < 0.45 && tracks[0].has) return;
       trackX = r.x; trackZ = r.z;
       const hs = Math.hypot(r.vx, r.vz) || 1, tx = r.vx / hs, tz = r.vz / hs, px = -tz, pz = tx, ski = r.kit === "ski";
-      const a = Math.min(0.5, 0.16 + 0.22 * Math.abs(r.lean) + 0.2 * (1 - r.groom)) * (g.view === "aerial" ? 1.5 : 1), w = g.world;   // from above the line is the point: drawn stronger
+      const wide = g.view === "aerial" ? 1.5 : g.view === "follow" ? 2 : 1, a = Math.min(0.5, 0.16 + 0.22 * Math.abs(r.lean) + 0.2 * (1 - r.groom)) * Math.min(wide, 1.6), w = g.world, su = U.uSun.value, sun = (px * su.x + pz * su.z) / (Math.hypot(su.x, su.z) || 1);   // from above the line is the point: drawn stronger
       for (let k = 0; k < 2; k++) {
-        const t = tracks[k], off = ski ? (k ? 0.17 : -0.17) : 0, hw = (ski ? 0.055 : k ? 0 : 0.11 + 0.06 * Math.abs(Math.sin(r.yaw - Math.atan2(tx, -tz)))) * (g.view === "aerial" ? 1.5 : 1);
+        const t = tracks[k], off = ski ? (k ? 0.17 : -0.17) : 0, hw = (ski ? 0.055 : k ? 0 : 0.11 + 0.06 * Math.abs(Math.sin(r.yaw - Math.atan2(tx, -tz)))) * wide;
         if (!hw) { t.has = false; continue; }
         const lx = r.x + px * (off - hw), lz = r.z + pz * (off - hw), rx = r.x + px * (off + hw), rz = r.z + pz * (off + hw), ly = w.height(lx, lz) + 0.025, ry = w.height(rx, rz) + 0.025;
         if (t.has) {
           const i = t.next; t.next = (i + 1) % TRACK_N;
-          t.pos.set([t.lx, t.ly, t.lz, t.rx, t.ry, t.rz, lx, ly, lz, rx, ry, rz], 12 * i); t.al.fill(a, 4 * i, 4 * i + 4);
+          t.pos.set([t.lx, t.ly, t.lz, t.rx, t.ry, t.rz, lx, ly, lz, rx, ry, rz], 12 * i); t.al.set([a, -1, sun, a, 1, sun, a, -1, sun, a, 1, sun], 12 * i);
           // only the new piece goes to the card (the whole ribbon after a clear)
           const P = t.geo.attributes.position, A = t.geo.attributes.aA;
           if (t.full) { P.updateRange.offset = A.updateRange.offset = 0; P.updateRange.count = A.updateRange.count = -1; t.full = false; }
-          else { P.updateRange.offset = 12 * i; P.updateRange.count = 12; A.updateRange.offset = 4 * i; A.updateRange.count = 4; }
+          else { P.updateRange.offset = A.updateRange.offset = 12 * i; P.updateRange.count = A.updateRange.count = 12; }
           P.needsUpdate = true; A.needsUpdate = true;
         }
         t.has = true; t.lx = lx; t.ly = ly; t.lz = lz; t.rx = rx; t.ry = ry; t.rz = rz;
@@ -926,8 +1069,8 @@
     g.catInfo = () => ({ n: wd ? wd.cats.length : 0, logo: !!(wd && wd.catLogo && wd.catLogo.userData && wd.catLogo.userData.ok), driving: !!g.cat && catCamOn, at: wd && wd.cats[0] ? wd.cats[0].grp.position.toArray() : null });
     g.seatCat = (prop) => { const c = wd && wd.cats.find(o => o.prop === prop); if (c) seatCat(c, prop.x, prop.z, prop.yaw); };
     g.stationInfo = () => ({ unloads: wd ? wd.unloads : 0, deckTris: wd ? wd.deckTris : 0 });
-    g.view = "eye"; g.setView = (v) => { g.view = v === "aerial" ? "aerial" : "eye"; av.init = false; U.uTrackK.value = g.view === "aerial" ? 0.8 : 1; };
-    g.meInfo = () => ({ on: me.visible, q: me.quaternion.toArray(), gq: gear.quaternion.toArray(), y: me.position.y });
+    g.view = "eye"; g.setView = (v) => { g.view = v === "aerial" || v === "follow" ? v : "eye"; av.init = false; U.uTrackK.value = g.view === "aerial" ? 0.8 : g.view === "follow" ? 0.74 : 1; };
+    g.meInfo = () => ({ model: !!(rider && rider.ready), on: me.visible, q: me.quaternion.toArray(), gq: gear.quaternion.toArray(), y: me.position.y });
     g.viewInfo = () => ({ view: g.view, on: av.on, me: me.visible, up: camera.position.y - (g.rider ? g.rider.y : 0), hands: hands.visible, tracks: tracks.map(t => t.next), trackN: TRACK_N });
     g.chaseInfo = () => ({ k: cam.chase, me: me.visible, kit: meKit.ski.visible ? "ski" : "board", legs: legs[0].shin.visible, binds: binds[0].visible, pose: mp.v.slice() });
     const tmpE = new T.Euler(), tmpC = new T.Color(), pose = { x: 0, y: 0, z: 0, rot: 0, s: 0, up: true };
@@ -1740,6 +1883,7 @@
     };
 
     // Chairs round every lift near the camera, and the people sitting on the ones going up.
+    const swingQ = new T.Quaternion();
     function moveChairs(time, all, mine) {
       const m = wd.chairs, P = wd.people, S = P && P.seat, hi = wd.chairHi, bars = wd.barHi; let dirty = false, ns = 0, nh = 0, nb = 0;
       for (const l of wd.liftAnim) {
@@ -1749,6 +1893,7 @@
         for (let k = 0; k < l.n2; k++) {
           C.chairPose(l.line, C.chairU(l.line, k, time), pose);
           tmpQ.setFromAxisAngle(T.Object3D.DefaultUp, pose.rot);
+          if (mine && mine.sw && mine.lift === l.lift && mine.k === k) tmpQ.multiply(swingQ.setFromAxisAngle(AX, mine.sw));      // the rider's own chair swings from its grip
           tmpM.compose(tmpP.set(pose.x, pose.y, pose.z), tmpQ, tmpS);
           // the nearest few are drawn in full, with the bar down over anyone riding and up on the empties
           if (!all && nh < CHAIR_HI && Math.hypot(pose.x - camera.position.x, pose.z - camera.position.z) < CHAIR_NEAR) {
@@ -1868,14 +2013,18 @@
     function emitSpray(r, dt) {
       const P = sp;
       const puff = r.crash && r.crash.t < 0.75 ? 1 - r.crash.t / 0.75 : 0;               // a fall throws up a cloud
-      const amount = r.lift ? 0 : r.crash ? puff : r.spray * Math.min(1, r.speed / 6);
-      P.acc += amount * (puff ? 900 : 2600) * dt;
+      let amount = r.lift ? 0 : r.crash ? puff : r.spray * Math.min(1, r.speed / 6);
+      const outside = g.view !== "eye" || !!g.splash;
+      if (outside && !r.lift && !r.crash && !r.air) amount = Math.max(amount, (1 - r.groom) * 0.3 * Math.min(1, r.speed / 8));      // soft snow boils up round the board even running straight
+      if (sprayAir && !r.air && !r.lift && !r.crash) sprayBurst = 0.2 * Math.min(1, 0.4 + (r.impact || 0) / 6);                        // and a landing throws it out both sides
+      sprayAir = !!r.air; if (sprayBurst > 0) { sprayBurst -= dt; amount = Math.max(amount, 1.5); }
+      P.acc += amount * (puff ? 900 : 2600) * (g.view === "follow" ? 1.7 : 1) * dt;      // close behind the rider the thrown snow is half the picture
       const fx = Math.sin(r.yaw), fz = -Math.cos(r.yaw), rx = -fz, rz = fx;
-      const out = r.brake > 0.3 ? 0 : (r.lean > 0 ? -1 : 1), pow = 0.55 + (1 - r.groom) * 0.9, wide = r.kit === "ski" ? 0.3 : 0.5;
+      const out = r.brake > 0.3 || sprayBurst > 0 || r.spray < 0.08 ? 0 : (r.lean > 0 ? -1 : 1), pow = 0.55 + (1 - r.groom) * 0.9, wide = r.kit === "ski" ? 0.3 : 0.5;
       let budget = 140;
       while (P.acc >= 1 && budget-- > 0) {
         P.acc -= 1; const i = P.next; P.next = (P.next + 1) % SPRAY;
-        const mist = Math.random() < (puff ? 0.5 : 0.18), along = puff ? Math.random() * 1.6 - 0.8 : 0.5 + Math.random() * 2.6, side = -out * wide * 0.5 + (Math.random() - 0.5) * 0.25;
+        const mist = Math.random() < (puff ? 0.5 : outside ? 0.3 : 0.18), along = puff ? Math.random() * 1.6 - 0.8 : outside ? Math.random() * 1.5 - 0.95 : 0.5 + Math.random() * 2.6, side = -out * wide * 0.5 + (Math.random() - 0.5) * 0.25;
         P.pos[3 * i] = r.x + fx * along + rx * side; P.pos[3 * i + 1] = r.y + 0.03 + Math.random() * 0.06 - along * (r.nx * fx + r.nz * fz) / Math.max(0.3, r.ny); P.pos[3 * i + 2] = r.z + fz * along + rz * side;
         const fan = Math.pow(Math.random(), 0.6), k = (1.2 + 6.5 * fan) * (0.35 + amount) * pow * (mist ? 0.45 : 1), sgn = out || (Math.random() < 0.5 ? -1 : 1);
         P.vel[3 * i] = r.vx * (mist ? 0.55 : 0.86) + rx * sgn * k + (Math.random() - 0.5) * 0.9 + fx * r.brake * 3;
@@ -1883,7 +2032,7 @@
         P.vel[3 * i + 2] = r.vz * (mist ? 0.55 : 0.86) + rz * sgn * k + (Math.random() - 0.5) * 0.9 + fz * r.brake * 3;
         P.kind[i] = mist ? 1 : Math.random() < 0.07 ? 2 : 0;
         P.max[i] = P.life[i] = mist ? 0.8 + Math.random() * 0.8 : 0.3 + Math.random() * 0.5;
-        P.size[i] = mist ? (0.5 + Math.random() * 0.8) * pow : 0.03 + Math.random() * 0.1;
+        P.size[i] = mist ? (0.5 + Math.random() * 0.8) * pow * (g.view === "follow" ? 1.5 : 1) : (0.03 + Math.random() * 0.1) * (outside ? 0.6 : 1);
       }
       if (P.acc > 200) P.acc = 200;
       for (let i = 0; i < SPRAY; i++) {
@@ -1893,7 +2042,7 @@
         P.pos[3 * i] += P.vel[3 * i] * dt; P.pos[3 * i + 1] += P.vel[3 * i + 1] * dt; P.pos[3 * i + 2] += P.vel[3 * i + 2] * dt;
         const t = Math.max(0, P.life[i] / P.max[i]);
         P.ps[3 * i] = P.size[i] * (mist ? 2.2 - 1.2 * t : 1.5 - 0.5 * t);
-        P.ps[3 * i + 1] = mist ? Math.min(t * 2, (1 - t) * 6, 1) * 0.3 : Math.min(1, t * 2.5) * 0.7;
+        P.ps[3 * i + 1] = mist ? Math.min(t * 2, (1 - t) * 6, 1) * (outside ? 0.2 : 0.3) : Math.min(1, t * 2.5) * 0.7;
         P.ps[3 * i + 2] = P.kind[i] === 2 ? 4 : mist ? 0.9 : 0.95;
       }
       sprayGeo.attributes.position.needsUpdate = true; sprayGeo.attributes.aPS.needsUpdate = true;
@@ -1909,7 +2058,7 @@
       if (Math.abs(camera.fov - 72) > 0.02) { cam.fov = camera.fov = 72; camera.updateProjectionMatrix(); }
       finalM.uniforms.uFlash.value = L.blink; finalM.uniforms.uBlur.value = 0;
       chairBar.visible = L.phase !== "load" && L.phase !== "off";
-      chairBar.position.set(ch.x, ch.y - C.SEAT_DROP, ch.z); chairBar.rotation.y = ch.rot; barArm.rotation.x = (1 - L.bar) * BAR_UP;
+      chairBar.quaternion.setFromAxisAngle(T.Object3D.DefaultUp, ch.rot).multiply(swingQ.setFromAxisAngle(AX, L.sw || 0)); chairBar.position.set(0, -C.SEAT_DROP, 0).applyQuaternion(chairBar.quaternion); chairBar.position.x += ch.x; chairBar.position.y += ch.y; chairBar.position.z += ch.z; barArm.rotation.x = (1 - L.bar) * BAR_UP;
       // the board or skis: on the snow while standing, hanging under the seat once sitting
       const fx = Math.sin(L.yawUp), fz = -Math.cos(L.yawUp), seat = L.seat, w = g.world;
       const gx = c.x + fx * (0.75 + 0.2 * seat), gz = c.z + fz * (0.75 + 0.2 * seat), ground = w.height(gx, gz) + 0.06;
@@ -1918,7 +2067,9 @@
       tmpV.set(fx, C.lerp(0, 0.12, seat), fz).normalize(); tmpM.lookAt(tmpP.set(0, 0, 0), tmpV, T.Object3D.DefaultUp); gear.quaternion.setFromRotationMatrix(tmpM);
       if (r.kit !== "ski") gear.rotateY(0.27 + 0.5 * seat);
       gear.scale.setScalar(1.15); boardMesh.rotation.z = skiL.rotation.z = skiR.rotation.z = 0; boardMesh.position.y = skiL.position.y = skiR.position.y = 0; skiL.position.z = skiR.position.z = 0; boardMesh.updateMatrix(); skiL.updateMatrix(); skiR.updateMatrix();
-      for (const h of hand) { const s = h.userData.side; h.position.set(s * 0.34, -0.47 - 0.05 * seat, -0.5); h.rotation.set(0.55, s * -0.35, s * -0.15); }
+      // the hands rest in the lap; they go up to the bar as it is pulled down and as it is pushed up, and out to the sides for balance getting on and off
+      const reach = L.phase === "off" || L.phase === "load" ? 0 : Math.min(1, 4 * L.bar * (1 - L.bar) * 1.3), bal = L.phase === "off" ? 1 - seat : L.phase === "ride1" ? 1 - seat : 0;
+      for (const h of hand) { const s = h.userData.side; h.position.set(s * (0.34 + 0.12 * bal - 0.06 * reach), -0.47 - 0.05 * seat + 0.36 * reach + 0.05 * bal, -0.5 - 0.1 * reach); h.rotation.set(0.55 - 0.5 * reach, s * -0.35, s * -0.15); }
       updateLegs(r.kit, L.yawUp, C.lerp(0.74, 0.6, seat));
     }
 
@@ -1973,22 +2124,25 @@
       const tk = r.trick, spin = tk ? tk.spin : 0, flip = tk ? tk.flip : 0; poseMe(r, dt);
       meQ.setFromAxisAngle(T.Object3D.DefaultUp, -Math.atan2(dx, -dz)); meQ.multiply(meQ2.setFromAxisAngle(AX, flip)); meQ.multiply(meQ2.setFromAxisAngle(T.Object3D.DefaultUp, -spin));
       me.position.set(r.x, r.y + ME_MID + 0.05, r.z); me.quaternion.copy(meQ);
-      gear.visible = true; gear.scale.setScalar(1); gear.quaternion.copy(meQ); gear.position.set(0, -ME_MID + 0.02, r.kit === "ski" ? -0.1 : -0.25).applyQuaternion(meQ).add(me.position);
+      boardDeck.position.z = 0.25; gear.visible = true; gear.scale.setScalar(1); gear.quaternion.copy(meQ); gear.position.set(0, -ME_MID + 0.02, r.kit === "ski" ? -0.1 : -0.25).applyQuaternion(meQ).add(me.position);
       boardMesh.rotation.z = skiL.rotation.z = skiR.rotation.z = 0; boardMesh.position.y = skiL.position.y = skiR.position.y = 0; skiL.position.z = skiR.position.z = 0;
     }
     // How the figure holds itself, blended from its poses each frame it is in view. Each pose's weight
     // chases what the riding asks for on a spring that overshoots a little, so the arms and body swing into
     // a turn and settle, and are never quite still. The lean of the whole body follows the same way.
-    const mp = { v: [0, 0, 0, 0], d: [0, 0, 0, 0], lean: 0, dl: 0, bob: 0 };
+    const mp = { v: [0, 0, 0, 0], d: [0, 0, 0, 0], lean: 0, dl: 0, bob: 0, skid: 0 }, rideS = {}, soak = { y: 0, py: 0, v: 0, d: 0, c: 0, on: false };
     function poseMe(r, dt) {
       dt = dt > 0 ? Math.min(dt, 0.05) : 0;
       const t = performance.now() / 1000, lean = r.air || r.crash ? 0 : r.lean, sp = Math.min(1, r.speed / 12), sway = Math.sin(t * 2.1) * 0.08 * sp;
       const want = [C.clamp(-lean * 1.3 + sway, 0, 1), C.clamp(lean * 1.3 - sway, 0, 1), r.air ? 0.25 * (r.tuck || 0) : r.tuck || 0, r.crash ? 0.5 + 0.5 * Math.sin(t * 13) : r.air ? (r.tuck ? 0.25 : 1) : 0.12 * sp * (0.5 + 0.5 * Math.sin(t * 3.3))];
       for (let i = 0; i < 4; i++) { mp.d[i] += ((want[i] - mp.v[i]) * 90 - mp.d[i] * 11) * dt; mp.v[i] = C.clamp(mp.v[i] + mp.d[i] * dt, -0.2, 1.25); }
-      mp.dl += ((lean - mp.lean) * 60 - mp.dl * 10) * dt; mp.lean += mp.dl * dt;
+      mp.dl += ((lean - mp.lean) * 150 - mp.dl * 19) * dt; mp.lean += mp.dl * dt;
       mp.bob = 0.035 * Math.abs(mp.dl) * 0.3 + 0.012 * Math.sin(t * 5.1) * sp;      // sinking through the turn's change, and the snow's chatter
       for (const k of ["ski", "board"]) for (const m of meKit[k].children) if (m.morphTargetInfluences) for (let i = 0; i < 4; i++) m.morphTargetInfluences[i] = mp.v[i];
       meIn.scale.y = 1; meIn.position.y = -ME_MID - Math.min(0.08, mp.bob);
+      if (rider && rider.ready) {
+        { meIn.position.y = -ME_MID; if (rider.slim) rider.slim(g.stage ? 0.84 : 1); rideS.kit = r.kit; rideS.soak = soak.d; rideS.lean = C.clamp(r.lean - mp.skid * 0.6, -1, 1); rideS.speed = r.speed; rideS.air = r.air; rideS.airT = r.airT; rideS.tuck = r.tuck; rideS.crash = r.crash; rideS.vy = r.vy; rideS.impact = r.impact; rideS.trick = r.trick; rideS.high = r.y - g.world.height(r.x, r.z); rider.ride(rideS, dt); }      // the model holds itself (ski-rider.js)
+      }
     }
     // A fall, as the body goes: over forwards once and on to the snow, lying there, then up again.
     // flip is the turn about the side-to-side axis; mid is how high the middle of the body is.
@@ -2015,34 +2169,69 @@
     // The view from above: the camera rides high behind the rider, looking down the way they are going,
     // and turns slowly, so linked turns swing across the picture and the tracks trail back up the hill.
     // The whole figure is shown, leaning with the turn, low in a tuck, turning over in a fall.
-    const av = { dx: 0, dz: -1, p: new T.Vector3(), l: new T.Vector3(), init: false, on: false, up: 15, back: 10 }, AZ = new T.Vector3(0, 0, 1);
+    // The follow view is the same figure filmed from close by: the camera keeps a few metres off, low to
+    // the snow, drifts round the rider and out to the outside of each turn, and drops under a jump to
+    // look up at it against the sky.
+    const av = { dx: 0, dz: -1, p: new T.Vector3(), l: new T.Vector3(), init: false, on: false, up: 15, back: 10, az: 0, t: 0, roll: 0 }, AZ = new T.Vector3(0, 0, 1);
     g.aerialAt = (up, back) => { av.up = up; av.back = back; };      // for close-up test pictures
     function aerialCamera(r, dt) {
       const w = g.world, hs = Math.hypot(r.vx, r.vz), dx = hs > 1.5 ? r.vx / hs : Math.sin(r.yaw), dz = hs > 1.5 ? r.vz / hs : -Math.cos(r.yaw);
       dt = dt > 0 ? Math.min(dt, 0.1) : 0;
       if (!av.init || av.dx !== av.dx || av.p.x !== av.p.x) { av.dx = dx; av.dz = dz; av.init = false; }
-      const e = 1 - Math.exp(-dt * 1.5); av.dx += (dx - av.dx) * e; av.dz += (dz - av.dz) * e;
-      const al = Math.hypot(av.dx, av.dz) || 1, ax = av.dx / al, az = av.dz / al, cx = r.x - ax * av.back, cz = r.z - az * av.back;
-      tmpP.set(cx, Math.max(r.y + av.up, w.height(cx, cz) + Math.min(10, av.up)), cz); tmpV.set(r.x + ax * 5, r.y + 0.6, r.z + az * 5);
+      const stage = g.stage, follow = g.view === "follow" || !!g.splash || !!stage, e = 1 - Math.exp(-dt * (follow ? 2.6 : 1.5)); av.dx += (dx - av.dx) * e; av.dz += (dz - av.dz) * e;
+      const al = Math.hypot(av.dx, av.dz) || 1, ax = av.dx / al, az = av.dz / al;
+      if (stage) {
+        // The rider's screen: they stand still on the snow and the camera shows them, from where the chosen view would see
+        // them (the front quarter for "follow", over the shoulder and down the hill for "eye", high behind for "aerial").
+        av.t += dt; const fx = Math.sin(r.yaw), fz = -Math.cos(r.yaw), v = stage.view, a = 2.5 + Math.sin(av.t * 0.3) * 0.28, bx = -fx * Math.cos(a) + fz * Math.sin(a), bz = -fx * Math.sin(a) - fz * Math.cos(a);
+        if (v === "eye") { tmpP.set(r.x - fx * 2.7 - fz * -0.5, r.y + 2.25, r.z - fz * 2.7 + fx * -0.5); tmpV.set(r.x + fx * 7, r.y + 0.3, r.z + fz * 7); }
+        else if (v === "aerial") { tmpP.set(r.x - fx * 8.5, r.y + 7.5, r.z - fz * 8.5); tmpV.set(r.x + fx * 3, r.y + 0.4, r.z + fz * 3); }
+        else { tmpP.set(r.x + bx * 3.5, r.y + 1.2, r.z + bz * 3.5); tmpV.set(r.x, r.y + 0.92, r.z); }
+        tmpP.y = Math.max(tmpP.y, w.height(tmpP.x, tmpP.z) + 0.5);
+      } else if (follow) {
+        av.t += dt; const turn = r.air || r.crash ? 0 : r.lean, sp = Math.min(1, r.speed / 16);
+        const wantAz = C.clamp(Math.sin(av.t * 0.21) * 0.3 + Math.sin(av.t * 0.083 + 1.3) * 0.2 - turn * 0.3, -0.6, 0.6);      // it drifts, but stays behind enough to see the way ahead (on the splash it swings right round the rider)
+        av.az += (wantAz - av.az) * (1 - Math.exp(-dt * 1.6));
+        const ca = Math.cos(av.az), sa = Math.sin(av.az), bx = ax * ca - az * sa, bz = ax * sa + az * ca, dist = (r.air ? 2.9 : 2.7) + 0.9 * sp + (g.splash ? 0.9 : 0);
+        const cx = r.x - bx * dist, cz = r.z - bz * dist, gRaw = w.height(cx, cz); av.gy = av.gy == null || Math.abs(gRaw - av.gy) > 3 ? gRaw : av.gy + soak.v * dt + (gRaw - av.gy - soak.v * dt) * (1 - Math.exp(-dt * 2.2)); const gy = Math.max(av.gy, gRaw - 0.3);      /* the snow under the camera, with its bumps smoothed off: the camera is held above that, so it does not ride them */
+        tmpP.set(cx, Math.max(r.air ? Math.min(r.y - 0.4, gy + 1.4) : r.y - soak.c + 0.95 + 0.4 * Math.sin(av.t * 0.17), gy + 0.45), cz); tmpV.set(r.x + ax * 1.6, r.y - soak.c + 0.8, r.z + az * 1.6);
+      } else {
+        const cx = r.x - ax * av.back, cz = r.z - az * av.back;
+        tmpP.set(cx, Math.max(r.y + av.up, w.height(cx, cz) + Math.min(10, av.up)), cz); tmpV.set(r.x + ax * 5, r.y + 0.6, r.z + az * 5);
+      }
       if (!av.init || av.p.distanceToSquared(tmpP) > 2500) { av.p.copy(tmpP); av.l.copy(tmpV); av.init = true; }
-      av.p.lerp(tmpP, 1 - Math.exp(-dt * 4)); av.l.lerp(tmpV, 1 - Math.exp(-dt * 9));
-      camera.position.copy(av.p); camera.up.set(0, 1, 0); camera.lookAt(av.l);
-      if (camera.fov !== 54) { camera.fov = 54; camera.updateProjectionMatrix(); }
-      finalM.uniforms.uBlur.value = 0; finalM.uniforms.uFlash.value = 0;
+      if (follow) { const vy = r.air && r.airT > 0.4 ? r.vy : soak.v; av.p.x += r.vx * dt; av.p.y += vy * dt; av.p.z += r.vz * dt; av.l.x += r.vx * dt; av.l.y += vy * dt; av.l.z += r.vz * dt; }      // (down the hill at the hill's own rate: not up and down each bump)      // it travels with the rider, so its easing never leaves it trailing behind
+      av.p.lerp(tmpP, 1 - Math.exp(-dt * (follow ? 5.5 : 4))); av.l.lerp(tmpV, 1 - Math.exp(-dt * (follow ? 13 : 9)));
+      if (follow) av.p.y = Math.max(av.p.y, w.height(av.p.x, av.p.z) + 0.14);
+      camera.position.copy(av.p); camera.up.set(0, 1, 0);
+      if (follow) { const sh = 0.014 * C.smooth(13, 34, r.speed) * (r.air ? 0.3 : 1 + 0.8 * (1 - r.groom)) + Math.min(0.05, r.impact * 0.006); camera.position.x += Math.sin(av.t * 37) * sh; camera.position.y += Math.sin(av.t * 53) * sh - Math.min(0.3, r.impact * 0.035); camera.position.z += Math.cos(av.t * 41) * sh; }
+      camera.lookAt(av.l); if (stage) camera.translateX(stage.view === "aerial" ? -2.6 : stage.view === "eye" ? -0.7 : -0.95);      // the choices are down the left of that screen: the rider stands to the right of them
+      av.roll += ((follow && !r.air && !r.crash ? -r.lean * 0.13 : 0) - av.roll) * (1 - Math.exp(-dt * 3)); if (av.roll !== av.roll) av.roll = 0; if (Math.abs(av.roll) > 1e-4) camera.rotateZ(av.roll);      // it banks with the rider
+      const rushK = r.boost && r.boost.kind === "chocolate" ? Math.min(1, r.boost.t) : 0, fovW = follow ? 62 + 17 * C.smooth(6, 32, r.speed) + (r.tuck ? 3 : 0) + 6 * rushK : 54;
+      av.fov = av.fov > 0 ? av.fov + (fovW - av.fov) * (1 - Math.exp(-dt * 3)) : fovW; if (Math.abs(camera.fov - av.fov) > 0.02) { camera.fov = av.fov; camera.updateProjectionMatrix(); }
+      finalM.uniforms.uBlur.value = follow && !r.crash ? 0.2 * C.smooth(12, 36, r.speed) + 0.1 * rushK : 0; finalM.uniforms.uFlash.value = 0;
       me.visible = true; hands.visible = false; showLegs(false); meKit.ski.visible = r.kit === "ski"; meKit.board.visible = r.kit !== "ski";
-      const tk = r.air ? r.trick : null, fall = r.crash ? crashPose(r.crash.t) : null, flip = fall ? fall.flip : tk ? tk.flip : 0; poseMe(r, dt); const lean = r.air || r.crash ? 0 : mp.lean * 1.15;
-      meQ.setFromAxisAngle(T.Object3D.DefaultUp, r.air ? -Math.atan2(dx, -dz) : -r.yaw);
+      const tk = r.air ? r.trick : null, fall = r.crash ? crashPose(r.crash.t) : null, flip = fall ? fall.flip : tk ? tk.flip : 0; poseMe(r, dt); const lean = r.air || r.crash ? 0 : C.clamp(mp.lean * 1.15 - mp.skid * 0.75, -1.25, 1.25);
+      meQ.setFromAxisAngle(T.Object3D.DefaultUp, (r.air ? -Math.atan2(dx, -dz) : -r.yaw) + mp.skid);
       if (flip) meQ.multiply(meQ2.setFromAxisAngle(AX, flip)); if (tk) meQ.multiply(meQ2.setFromAxisAngle(T.Object3D.DefaultUp, -tk.spin));
       if (lean) meQ.multiply(meQ2.setFromAxisAngle(AZ, -lean * 0.5));
+      { const flat = r.air || r.crash; tmpV.set(flat ? 0 : r.nx, flat ? 1 : r.ny, flat ? 0 : r.nz); meN.lerp(tmpV, 1 - Math.exp(-dt * (flat ? 3 : 9 - 6.5 * C.smooth(0.03, 0.2, r.bump || 0)))).normalize(); meQ.premultiply(meQ3.setFromUnitVectors(T.Object3D.DefaultUp, meN)); }
       // on the snow it turns about its feet; in the air and in a fall, about its middle
-      if (r.air || r.crash) me.position.set(r.x, r.y + (fall ? fall.mid : ME_MID) + 0.05, r.z); else me.position.set(0, ME_MID, 0).applyQuaternion(meQ).add(tmpP.set(r.x, r.y + 0.05, r.z));
+      if (r.air || r.crash) me.position.set(r.x, r.y + (fall ? fall.mid : ME_MID) + 0.05, r.z); else me.position.set(0, ME_MID, 0).applyQuaternion(meQ).add(tmpP.set(r.x, r.y + 0.03 + (r.kit === "ski" ? 0.05 : 0.13) * Math.abs(Math.sin(lean * 0.5)) - (1 - r.groom) * 0.07, r.z));
       me.quaternion.copy(meQ);                                  // the body turns, leans and falls with the board
-      gear.visible = true; gear.scale.setScalar(1); gear.quaternion.copy(meQ); gear.position.set(0, -ME_MID + 0.02, r.kit === "ski" ? -0.1 : -0.25).applyQuaternion(meQ).add(me.position);
-      boardMesh.rotation.z = skiL.rotation.z = skiR.rotation.z = 0; boardMesh.position.y = skiL.position.y = skiR.position.y = 0; skiL.position.z = skiR.position.z = 0;
+      boardDeck.position.z = 0.25; gear.visible = true; gear.scale.setScalar(1); gear.quaternion.copy(meQ); gear.position.set(0, -ME_MID + 0.02, r.kit === "ski" ? -0.1 : -0.25).applyQuaternion(meQ).add(me.position);
+      boardMesh.rotation.z = skiL.rotation.z = skiR.rotation.z = 0; boardMesh.position.y = skiL.position.y = skiR.position.y = 0; { const lead = rider && rider.ready && r.kit === "ski" ? rider.skiLead || 0 : 0; skiL.position.z = lead; skiR.position.z = -lead; }      // the inside ski leads, under the foot that leads
       boardMesh.updateMatrix(); skiL.updateMatrix(); skiR.updateMatrix();
     }
     function updateCamera(r, dt, time) {
-      me.visible = false; showLegs(true); meIn.scale.y = 1; meIn.position.y = -ME_MID; av.on = false; g.rider = r;
+      { const h = Math.min(0.1, dt > 0 ? dt : 0), bk = C.smooth(0.03, 0.2, r.bump || 0); if (!soak.on || Math.abs(r.y - soak.y) > 4 || r.lift) { soak.y = soak.py = r.y; soak.v = 0; soak.on = true; }
+        // the smoothed height falls at the hill's own steady rate (so a slope is followed without lagging) and is drawn only slowly to the snow itself (so a bump is not)
+        if (h > 0) soak.v += (C.clamp((r.y - soak.py) / h, -25, 25) - soak.v) * (1 - Math.exp(-h * 1.3)); soak.py = r.y;
+        const up = r.air && r.airT > 0.4;      // a real jump is followed; the little hops off the tops of bumps are not
+        soak.y += soak.v * h; soak.y += (r.y - soak.y) * (1 - Math.exp(-h * (up ? 30 : 6 - 4.6 * bk)));
+        const k = up || r.crash || r.lift ? 0 : 0.4 + 0.6 * bk; soak.c = (r.y - soak.y) * k; soak.d = C.clamp(soak.c, -0.34, 0.36); /* soak.d: what the legs take; soak.c: all of it, which the camera leaves out */ if (Math.abs(r.y - soak.y) > 0.8) soak.y = r.y - Math.sign(r.y - soak.y) * 0.8; }
+      mp.skid += ((r.air || r.crash || r.lift ? 0 : (r.brake || 0) * 1.15) - mp.skid) * (1 - Math.exp(-Math.min(0.1, dt > 0 ? dt : 0) * 9));      // braking: the board is thrown across the hill, heels in
+      me.visible = false; showLegs(true); boardDeck.position.z = 0; meIn.scale.y = 1; meIn.position.y = -ME_MID; av.on = false; g.rider = r;
       if (g.visit || r.lift) cam.chase = 0;
       if (g.visit) return cabinCamera(r, dt, time);
       if (visitScale != null) { if (scale !== visitScale) { scale = g.scale = visitScale; targets(); } visitScale = null; finalM.uniforms.uSharp.value = 0; slowT = fastT = 0; }
@@ -2061,7 +2250,7 @@
       if (!cam.init) { cam.look.copy(tmpV); cam.y = r.y + eyeH; cam.roll = 0; cam.init = true; }
       cam.look.lerp(tmpV, 1 - Math.exp(-dt * 6.5)).normalize();
       const lean = r.lean, rx = -fz, rz = fx;
-      let ty = r.y + eyeH * (1 - 0.13 * Math.abs(lean) - 0.09 * r.tuck) - Math.min(0.5, r.impact * 0.05);
+      let ty = r.y - soak.c + eyeH * (1 - 0.13 * Math.abs(lean) - 0.09 * r.tuck) - Math.min(0.5, r.impact * 0.05);
       let px = r.x + rx * lean * 0.38, pz = r.z + rz * lean * 0.38, flash = 0, pitch = 0, rollAdd = 0;
       if (r.speed < 1 && !r.crash) ty += Math.sin(time * 1.7) * 0.008;                       // breathing, standing still
       cam.y += (ty - cam.y) * (1 - Math.exp(-dt * (r.crash ? 9 : C.lerp(16, 5.5, Math.min(1, r.bump * 1.5)))));   // in the bumps the legs take it, not the head
@@ -2089,7 +2278,7 @@
       tmpV.set(bx * 0.8, tipY - midY, bz * 0.8).normalize();
       gear.position.set(r.x + bx * ahead, midY + 0.06, r.z + bz * ahead);
       tmpM.lookAt(tmpP.set(0, 0, 0), tmpV, T.Object3D.DefaultUp); gear.quaternion.setFromRotationMatrix(tmpM);
-      if (r.kit !== "ski") gear.rotateY(0.33);
+      gear.rotateY((r.kit !== "ski" ? 0.33 : 0) + mp.skid * 0.8);
       gear.scale.setScalar(r.kit === "ski" ? 1.3 : 1.65);          // drawn larger than life: at true size it looks far away from eye height
       boardMesh.rotation.z = skiL.rotation.z = skiR.rotation.z = -lean * 0.5;      // each rolls onto its own edge
       boardMesh.position.y = Math.abs(lean) * 0.07; skiL.position.y = skiR.position.y = Math.abs(lean) * 0.03;
@@ -2115,7 +2304,7 @@
           h.rotation.set(0.5 - 0.3 * toe, -1.15, -0.5 - 0.3 * toe);
         }
       }
-      if (g.view === "aerial" && !g.menu) { av.on = true; cam.chase = 0; aerialCamera(r, dt); }
+      if (g.stage || g.splash || (g.view !== "eye" && !g.menu)) { av.on = true; cam.chase = 0; aerialCamera(r, dt); }      // the splash is the follow view, flown as a film would fly it
       else { av.init = false; if (r.crash && !g.menu) { cam.chase = 0; crashCamera(r, dt); } else chaseCamera(r, dt); }
     }
 
@@ -2125,16 +2314,25 @@
       const t0 = performance.now();
       renderer.info.reset();
       U.uTime.value = time; finalM.uniforms.uTime.value = time;
-      updateCamera(r, dt, time);
-      updatePatch(camera.position.x, camera.position.z);
-      updateTrees(camera.position.x, camera.position.z);
+      updateCamera(r, dt, time); flyScarf(r, time);
+      // g.overview = { pos: [x, y, z], look: [x, y, z], fov, fog }: a fixed camera looking at the whole mountain,
+      // for rendering our own picture of it (tools only; nothing in the game sets it). forest: true draws the whole
+      // mountain's woods solid, with no thinning far from the point looked at. The near snow and the
+      // near trees are laid around the point looked at, not around the camera.
+      const ov = g.overview; U.uOv.value = ov && ov.forest ? 1 : 0;
+      if (ov) {
+        me.visible = false; camera.position.set(ov.pos[0], ov.pos[1], ov.pos[2]); camera.up.set(0, 1, 0); camera.lookAt(ov.look[0], ov.look[1], ov.look[2]);
+        camera.fov = ov.fov || 30; camera.updateProjectionMatrix(); camera.updateMatrixWorld(); if (ov.fog != null) U.uFogDen.value = ov.fog;
+      }
+      updatePatch(ov ? ov.look[0] : camera.position.x, ov ? ov.look[2] : camera.position.z);
+      updateTrees(ov ? ov.look[0] : camera.position.x, ov ? ov.look[2] : camera.position.z);
       wd.signT -= dt; if (wd.signT <= 0) { wd.signT = 0.4; updateSigns(); }
       moveChairs(time, false, r.lift);
       updatePeople();
       for (const s of wd.servers) { s.mesh.position.y = s.y + Math.sin(time * 1.5) * 0.004; s.mesh.rotation.z = Math.sin(time * 0.8) * 0.012; s.mesh.scale.y = 1 + Math.sin(time * 1.5) * 0.004; }
       for (const s of wd.smokes) s.puffs.forEach((q, i) => { const u = (time * 0.11 + i / s.puffs.length) % 1; q.position.set(s.x + u * u * 2.6 + Math.sin(u * 5 + i) * 0.2, s.y + u * 4.2, s.z + u * 0.8); q.scale.setScalar(0.7 + u * 2.6); q.material.opacity = 0.5 * Math.min(1, u * 6) * (1 - u); });
       layTracks(r);
-      emitSpray(r, dt);
+      emitSpray(r, dt); throwSheet(r, dt);
       sunLight.position.copy(camera.position).addScaledVector(U.uSun.value, 100); sunLight.target.position.copy(camera.position);
       // is the sun in view, and not behind the mountain?
       sunS.copy(camera.position).addScaledVector(U.uSun.value, 5000).project(camera);
@@ -2167,7 +2365,7 @@
     g.setScale = function (s) { scale = g.scale = s; targets(); };
     // put a waffle in the rider's hand ("chocolate" | "maple" | null); size 1 down to 0 as it is eaten
     // the rider's clothes: jacket (and the sleeves seen from their own eyes) and pants (and those legs), as hex colours
-    g.setOutfit = (jacket, pants) => { jm.color.setHex(jacket); sleeveM.color.setHex(jacket); pm.color.setHex(pants); legM.color.setHex(pants); g.outfit = [jacket, pants]; };
+    g.setOutfit = (jacket, pants, look) => { if (look) { g.look = look; const c = (h, o) => { scarfC[o] = (h >> 16 & 255) / 255; scarfC[o + 1] = (h >> 8 & 255) / 255; scarfC[o + 2] = (h & 255) / 255; }; c(look.scarf ? look.scarf[0] : pants, 0); c(look.scarf ? look.scarf[1] : look.trim, 3); } if (rider) rider.setColors(jacket, pants, look); jm.color.setHex(jacket); sleeveM.color.setHex(jacket); pm.color.setHex(pants); legM.color.setHex(pants); g.outfit = [jacket, pants]; };
     g.setGhost = setGhost; g.ghostInfo = ghostInfo; g.treesChanged = treesChanged; g.groomInfo = groomInfo;
     g.setWaffle = function (kind, size) { g.waffle = kind || null; waffle.visible = !!kind; if (kind) { waffle.material[2] = waffleM[kind] || waffleM.chocolate; waffle.scale.set(0.8 * (size == null ? 1 : Math.max(0.3, size)), 0.8, 0.8); } };
     g.clearTracks = clearTracks;

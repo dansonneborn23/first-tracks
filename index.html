@@ -26,8 +26,9 @@
     #touch { z-index: 2; }
     .screen { position: fixed; inset: 0; z-index: 5; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.3s ease, visibility 0s linear 0.3s; }
     .screen.show { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 0.3s ease; }
-    .shade { background: linear-gradient(90deg, rgba(6, 10, 18, 0.9) 0%, rgba(6, 10, 18, 0.72) 38%, rgba(6, 10, 18, 0.1) 72%, rgba(6, 10, 18, 0) 100%); }
-    .col { position: absolute; left: 0; top: 0; bottom: 0; width: min(620px, 92vw); padding: 4.2vh 44px 3vh; display: flex; flex-direction: column; gap: 2.2vh; }
+    .shade { background: linear-gradient(90deg, rgba(6, 10, 18, 0.93) 0%, rgba(6, 10, 18, 0.86) 34%, rgba(6, 10, 18, 0.12) 56%, rgba(6, 10, 18, 0) 70%); }
+    .col { position: absolute; left: 0; top: 0; bottom: 0; width: min(560px, 92vw); padding: 3.6vh 36px 2.6vh; display: flex; flex-direction: column; gap: 1.9vh; overflow-y: auto; }
+    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .two .seg { gap: 5px; } .two .seg button { padding: 11px 2px; font-size: 13.5px; }
     .eyebrow { font-size: 13px; letter-spacing: 0.34em; text-transform: uppercase; color: var(--ice); font-weight: 700; }
     h1 { font-size: clamp(34px, 5.4vh, 54px); font-weight: 800; letter-spacing: -0.02em; line-height: 1.02; }
     .sub { color: var(--dim); font-size: 16px; line-height: 1.4; }
@@ -35,12 +36,36 @@
     .label { font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); font-weight: 700; margin-bottom: 8px; }
     /* the mountains: a card each, carrying its painted map, filling the left of the first screen; the chosen
        one's numbers and lifts are in the column on the right. "Trail map" swaps the cards for the big map. */
-    .resorts { position: absolute; left: 28px; top: 28px; bottom: 28px; right: calc(402px + 28px); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 16px; }
-    .resort { position: relative; border-radius: 18px; overflow: hidden; background: #dfe7f1; border: 4px solid transparent; cursor: pointer; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); opacity: 0.82; transition: opacity 0.2s, border-color 0.2s; }
+    .resorts { position: absolute; left: 28px; top: 28px; bottom: 28px; right: calc(402px + 28px); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    /* Each mountain is a poster in its own two colours (--a bright, --b deep): its painted map above its own skyline
+       (the real ridge, west to east), and under the ridge its name, what it is known for, and its numbers. */
+    .resort .sky { position: absolute; left: 0; right: 0; top: 24%; height: 20%; width: 100%; pointer-events: none; } .resort .sky path:first-child { fill: var(--a); opacity: 0.55; } .resort .sky path:last-child { fill: var(--b); }
+    .resort .st8 { position: absolute; left: 10px; top: 10px; padding: 3px 9px; border-radius: 999px; background: rgba(6, 10, 18, 0.72); color: var(--a); font-size: 11.5px; font-weight: 800; letter-spacing: 0.14em; }
+    .resort .body { position: absolute; left: 0; right: 0; top: 43.5%; bottom: 0; background: linear-gradient(var(--b), #080c14 135%); padding: 6px 13px 11px; display: flex; flex-direction: column; pointer-events: none; }
+    .resort .known { font-size: 12.5px; color: var(--a); font-weight: 650; line-height: 1.25; margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .resort .nums { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; margin-top: auto; } .resort .nums span { font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; color: rgba(255, 255, 255, 0.6); font-weight: 700; } .resort .nums b { display: block; font-size: clamp(17px, 2.5vh, 23px); letter-spacing: 0; color: #fff; font-weight: 800; line-height: 1.05; }
+    .resort .mixbar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; margin-top: 9px; gap: 2px; } .resort .mixbar i { display: block; border-radius: 2px; }
+    .resort .best { font-size: 11.5px; color: rgba(255, 255, 255, 0.62); margin-top: 6px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .resort .best b { color: var(--a); }
+    .resort.key { outline: 3px solid #fff; outline-offset: 2px; }
+    /* The first thing seen: the mountain itself, alive behind two black bars, a rider on it, and the name. */
+    #s-splash { background: #05080e; transition: opacity 0.6s ease, visibility 0s linear 0.6s, background 1.6s ease; cursor: pointer; } #s-splash.show { transition: opacity 0.6s ease, background 1.6s ease; }
+    #s-splash.live.dip { background: #05080e; transition: opacity 0.6s ease, background 0.45s ease; }
+    #s-splash.live { background: radial-gradient(ellipse at 50% 46%, rgba(5, 8, 14, 0) 38%, rgba(5, 8, 14, 0.62) 100%); }
+    #s-splash .bar { position: absolute; left: 0; right: 0; height: 11vh; background: #000; } #s-splash .bar.t { top: 0; } #s-splash .bar.b { bottom: 0; }
+    #s-splash .ttl { position: absolute; left: 7vw; bottom: 20vh; text-shadow: 0 4px 34px rgba(0, 0, 0, 0.6); }
+    #s-splash .ey { font-size: clamp(12px, 1.7vh, 16px); letter-spacing: 0.5em; text-transform: uppercase; color: var(--ice); font-weight: 700; opacity: 0; animation: spin 1.4s ease 0.5s forwards; }
+    #s-splash h1 { margin: 0.6vh 0 0; font-size: clamp(54px, 13vh, 132px); line-height: 0.92; font-weight: 900; letter-spacing: -0.02em; opacity: 0; transform: translateY(18px); animation: spup 1.5s cubic-bezier(0.2, 0.8, 0.2, 1) 0.9s forwards; }
+    #s-splash .ln { height: 3px; width: 0; background: var(--ice); margin: 2.2vh 0 1.8vh; animation: spln 1.2s ease 1.7s forwards; }
+    #s-splash .sb { font-size: clamp(15px, 2.3vh, 22px); color: #dbe6f3; font-weight: 500; opacity: 0; animation: spin 1.4s ease 2.1s forwards; }
+    #s-splash .go { position: absolute; right: 7vw; bottom: 21vh; font-size: clamp(14px, 2vh, 19px); letter-spacing: 0.3em; text-transform: uppercase; font-weight: 700; opacity: 0; animation: spin 1s ease 3s forwards, sppulse 2.4s ease-in-out 4s infinite; }
+    #s-splash .go i { display: inline-block; width: 11px; height: 11px; border-right: 3px solid #fff; border-bottom: 3px solid #fff; transform: rotate(-45deg); margin-left: 12px; }
+    #s-splash .cr { position: absolute; left: 0; right: 0; bottom: 0; height: 11vh; display: flex; align-items: center; justify-content: center; font-size: 12.5px; letter-spacing: 0.18em; text-transform: uppercase; color: rgba(255, 255, 255, 0.42); }
+    @keyframes spin { to { opacity: 1; } } @keyframes spup { to { opacity: 1; transform: none; } } @keyframes spln { to { width: min(34vw, 420px); } } @keyframes sppulse { 50% { opacity: 0.45; } }
+    .resort { position: relative; border-radius: 18px; overflow: hidden; background: var(--b, #0b1220); border: 3px solid transparent; cursor: pointer; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); opacity: 0.82; transition: opacity 0.2s, border-color 0.2s; }
     .resort img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
-    .resort.sel { border-color: var(--ice); opacity: 1; }
-    .resort .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 44px 16px 12px; background: linear-gradient(rgba(6, 10, 18, 0), rgba(6, 10, 18, 0.9)); pointer-events: none; }
-    .resort .nm { font-size: clamp(18px, 2.6vh, 25px); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .resort.sel { border-color: var(--a, var(--ice)); opacity: 1; box-shadow: 0 10px 34px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--a, var(--ice)); }
+    .resort > img { height: 41%; }
+    .resort .nm { font-size: clamp(17px, 2.5vh, 23px); font-weight: 850; line-height: 1.08; }
     .resort .rg { font-size: 13.5px; color: #d5deea; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #s-lifts:not(.map) .mapwrap, #s-lifts.map .resorts { visibility: hidden; pointer-events: none; }
     .liftrow { display: flex; align-items: center; justify-content: space-between; } .liftrow button { padding: 8px 14px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.08); color: var(--text); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
@@ -53,6 +78,9 @@
     .seg button { flex: 1; padding: 13px 8px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); border: 2px solid transparent; color: var(--text); font: inherit; font-size: 16px; font-weight: 650; cursor: pointer; }
     .seg button.sel { border-color: var(--ice); background: rgba(143, 216, 255, 0.14); }
     .sw { display: flex; gap: 7px; align-items: center; margin-bottom: 8px; } .sw small { width: 52px; font-size: 12px; color: var(--dim); font-weight: 650; }
+    .fits { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; } .fits button { background: rgba(255, 255, 255, 0.06); border: 2px solid rgba(255, 255, 255, 0.14); border-radius: 11px; padding: 6px 1px 4px; cursor: pointer; min-width: 0; color: inherit; font: inherit; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .fits button.sel { border-color: #fff; box-shadow: 0 0 0 2px var(--ice); } .fits small { font-size: 9.5px; font-weight: 650; color: var(--dim); max-width: 100%; overflow: hidden; text-overflow: ellipsis; } .fits button.sel small { color: #fff; }
+    .fit { display: flex; flex-direction: column; align-items: center; } .fit i { display: block; } .fit i:nth-child(1) { width: 15px; height: 9px; border-radius: 7px 7px 2px 2px; } .fit i:nth-child(2) { width: 34px; height: 24px; border-radius: 9px 9px 3px 3px; margin-top: 2px; } .fit i:nth-child(3) { width: 24px; height: 17px; border-radius: 2px 2px 4px 4px; }
     .sw button { flex: 1; max-width: 44px; height: 30px; border-radius: 9px; border: 2px solid rgba(255, 255, 255, 0.16); cursor: pointer; padding: 0; } .sw button.sel { border-color: #fff; box-shadow: 0 0 0 2px var(--ice); }
     .cta { margin-top: auto; padding: 19px; border-radius: 16px; border: 0; background: linear-gradient(180deg, #a8e3ff, #5fbdf0); color: #062033; font: inherit; font-size: 21px; font-weight: 800; letter-spacing: 0.02em; cursor: pointer; box-shadow: 0 10px 34px rgba(95, 189, 240, 0.35); }
     .cta:disabled { opacity: 0.45; }
@@ -84,6 +112,12 @@
     .b-art { position: absolute; left: 14px; top: 14px; padding: 9px 15px; border-radius: 10px; border: 0; background: rgba(255, 255, 255, 0.94); color: #16202c; font: inherit; font-size: 14px; font-weight: 750; cursor: pointer; display: none; z-index: 2; }
     .side { position: absolute; right: 28px; top: 28px; bottom: 28px; width: 376px; display: flex; flex-direction: column; gap: 14px; }
     .side h2 { font-size: 30px; font-weight: 800; letter-spacing: -0.01em; }
+    /* With the cards showing there is only the picking of a mountain: the title runs along the top and the cards take the
+       whole screen. The chosen mountain's numbers, its lifts and the way on come with its map, once it is chosen. */
+    #s-lifts:not(.map) .side { left: 28px; right: 28px; top: 20px; bottom: auto; width: auto; height: 64px; flex-direction: row; align-items: center; gap: 22px; }
+    #s-lifts:not(.map) .side > :not(.back):not(.ttl) { display: none; }
+    #s-lifts:not(.map) .side .ttl { display: flex; align-items: baseline; gap: 16px; } #s-lifts:not(.map) .side .ttl .eyebrow { margin: 0; }
+    #s-lifts:not(.map) .resorts { right: 28px; top: 100px; gap: 16px; }
     .lifts { flex: 1; overflow-y: auto; touch-action: pan-y; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
     .lift { padding: 12px 16px; border-radius: 13px; background: rgba(255, 255, 255, 0.06); border: 2px solid transparent; cursor: pointer; }
     .lift.sel { border-color: var(--gold); background: rgba(251, 191, 36, 0.13); }
@@ -116,6 +150,8 @@
     #ring { position: absolute; left: 0; top: 0; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.22); opacity: 0; transition: opacity 0.2s; }
     #ring i { position: absolute; top: 50%; left: 50%; width: 34px; height: 34px; margin: -17px; border-radius: 50%; background: rgba(255, 255, 255, 0.85); box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4); }
     #ring b { position: absolute; left: 50%; top: -6px; width: 2px; height: 18px; margin-left: -1px; background: rgba(255, 255, 255, 0.6); }
+    #ring u { position: absolute; left: 50%; top: 0; height: 6px; width: 0; border-radius: 3px; background: #ffd24a; transform-origin: 0 50%; }      /* where the board's edge is: it chases the thumb */
+    #ring i.pop { animation: ringpop 0.3s ease-out; } @keyframes ringpop { 0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.9); } 100% { box-shadow: 0 0 0 26px rgba(255, 255, 255, 0); } }
     #hint { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); padding: 14px 24px; font-size: 18px; font-weight: 650; white-space: nowrap; opacity: 0; transition: opacity 0.6s; }
     #hint.show { opacity: 1; }
     #wipe { position: absolute; left: 0; right: 0; top: 17%; text-align: center; font-size: 62px; font-weight: 900; letter-spacing: 0.12em; color: #0c2236; opacity: 0; transition: opacity 0.25s; }
@@ -195,11 +231,13 @@
     #turn { display: none; position: fixed; inset: 0; z-index: 999; background: #0b1220; color: #e8eef6; align-items: center; justify-content: center; text-align: center; padding: 32px; font: 700 22px "Segoe UI", system-ui, sans-serif; line-height: 1.5; }
     @media (orientation: portrait) and (max-width: 820px) { #turn { display: flex; } }
   </style>
-  <script src="vendor/three.min.js?v=5c6d9bd8a4"></script>
-  <script src="ski/ski-core.js?v=5c6d9bd8a4"></script>
-  <script src="ski/ski-gear.js?v=5c6d9bd8a4"></script>
-  <script src="ski/ski-gfx.js?v=5c6d9bd8a4"></script>
-  <script src="ski/ski-audio.js?v=5c6d9bd8a4"></script>
+  <script src="vendor/three.min.js?v=e9ce08c7ea"></script>
+  <script src="ski/ski-core.js?v=e9ce08c7ea"></script>
+  <script src="ski/ski-gear.js?v=e9ce08c7ea"></script>
+  <script src="vendor/GLTFLoader.js?v=e9ce08c7ea"></script>
+  <script src="ski/ski-rider.js?v=e9ce08c7ea"></script>
+  <script src="ski/ski-gfx.js?v=e9ce08c7ea"></script>
+  <script src="ski/ski-audio.js?v=e9ce08c7ea"></script>
 </head>
 <body>
   <div id="turn">Turn your phone sideways<br>to ride First Tracks</div>
@@ -223,8 +261,8 @@
       <div><small>TIME</small><span id="st-time">0:00</span></div>
     </div>
     <div id="mini"><canvas id="mini-cv" width="392" height="392"></canvas></div>
-    <div id="ring"><b></b><i></i></div>
-    <div id="hint" class="glass">Drag left and right to carve · drag down to brake · second finger to tuck</div>
+    <div id="ring"><b></b><i></i><u></u></div>
+    <div id="hint" class="glass">Drag left and right to carve · down to brake · flick up to jump · second finger to tuck</div>
     <div id="wipe">WIPEOUT</div>
     <div id="pw"><div class="slot glass empty" data-tap="eat0"></div><div class="slot glass empty" data-tap="eat1"></div></div>
     <div id="race" class="glass"><small id="race-name"></small><b id="race-t">0:00.0</b><i id="race-sub"></i></div>
@@ -253,16 +291,23 @@
 
   <div class="screen shade" id="s-menu">
     <div class="col">
-      <div><div class="eyebrow" id="menu-where">First Tracks</div><h1>Who's riding?</h1></div>
+      <div><div class="eyebrow" id="menu-where">First Tracks</div><h1>Your rider</h1></div>
       <div><div class="seg" id="seg-who"></div></div>
       <div><div class="label">Ride</div><div class="seg" id="seg-kit"><button data-kit="board">Snowboard</button><button data-kit="ski">Skis</button></div>
         <div class="gear"><canvas id="gear-big"></canvas><div class="gname"><b id="gear-name"></b><span id="gear-note"></span></div><div class="chips" id="chips"></div></div></div>
-      <div><div class="label">Conditions</div><div class="seg" id="seg-cond"><button data-cond="bluebird">Bluebird</button><button data-cond="golden">Golden hour</button><button data-cond="storm">Powder day</button></div></div>
-      <div><div class="label">View</div><div class="seg" id="seg-view"><button data-view="eye">Rider's eyes</button><button data-view="aerial">From above</button></div></div>
-      <div><div class="label">Outfit</div><div class="sw" id="sw-jacket"></div><div class="sw" id="sw-pants"></div></div>
+      <div><div class="label">Outfit</div><div class="fits" id="sw-outfit"></div></div>
+      <div class="two"><div><div class="label">View</div><div class="seg" id="seg-view"><button data-view="eye">Rider's eyes</button><button data-view="follow">Follow</button><button data-view="aerial">Above</button></div></div>
+        <div><div class="label">Conditions</div><div class="seg" id="seg-cond"><button data-cond="bluebird">Bluebird</button><button data-cond="golden">Golden</button><button data-cond="storm">Powder</button></div></div></div>
       <div class="row" style="margin-top:auto"><button class="btn" data-tap="lifts">‹ Mountain</button><button class="btn" data-tap="rideup">▲ Ride up</button><button class="btn go" data-tap="drop">Drop in</button></div>
       <div class="credit">Real trails and lifts © OpenStreetMap contributors. Elevation from Mapzen terrain tiles. Trail widths and tree cover are estimated.</div>
     </div>
+  </div>
+
+  <div class="screen" id="s-splash" data-tap="begin">
+    <div class="bar t"></div><div class="bar b"></div>
+    <div class="ttl"><div class="ey">Eight mountains · one first chair</div><h1>First<br>Tracks</h1><div class="ln"></div><div class="sb">Ride the real trails of Vermont.</div></div>
+    <div class="go">Tap to drop in<i></i></div>
+    <div class="cr">Snowboard or skis · real lifts · real trail maps</div>
   </div>
 
   <div class="screen" id="s-lifts">
@@ -270,7 +315,7 @@
     <div class="mapwrap" data-map="lifts"><canvas id="map-lifts"></canvas><div class="art" id="art"><img alt=""><svg viewBox="0 0 1000 776" preserveAspectRatio="xMidYMid meet"></svg></div><button class="b-art" id="b-art" data-tap="art"></button><div class="areas"></div><div class="zoom"><button data-zoom="in">+</button><button data-zoom="out">−</button><button data-zoom="fit">⤢</button></div><div class="maphint" style="top:auto;bottom:62px">Tap a lift on the map or in the list</div></div>
     <div class="side">
       
-      <div><div class="eyebrow" id="lifts-eyebrow">First Tracks</div><h2>Pick your mountain</h2></div>
+      <div class="ttl"><div class="eyebrow" id="lifts-eyebrow">First Tracks</div><h2 id="lifts-h2">Pick your mountain</h2></div>
       <div class="sub" id="resort-info"></div>
       <div class="legend" id="legend"></div>
       <div class="liftrow"><div class="label" style="margin:0">Which lift?</div><button data-tap="mapmode" id="b-mapmode">Trail map ›</button></div>
@@ -293,7 +338,7 @@
   </div>
 
   <div id="fade"></div>
-  <div id="load" class="show"><div id="load-text">Loading the mountain…</div><div class="bar"><i></i></div></div>
+  <div id="load"><div id="load-text">Loading the mountain…</div><div class="bar"><i></i></div></div>
 
 <script>
 "use strict";
@@ -331,7 +376,7 @@ let state = "lifts";                      // lifts (the first screen: the mounta
 let resortId = RESORTS.some(r => r.id === (Q.get("resort") || storage.get("resort"))) ? (Q.get("resort") || storage.get("resort")) : "pico";
 let kit = (Q.get("kit") || storage.get("kit")) === "ski" ? "ski" : "board";
 const design = { board: SkiGear.byId(Q.get("design") || storage.get("design.board")).id, ski: SkiGear.byId(Q.get("design") || storage.get("design.ski")).id };   // the chosen top sheet, one for each kit
-let view = (Q.get("view") || storage.get("view")) === "aerial" ? "aerial" : "eye";      // rider's eyes, or from above
+const VIEWS = ["eye", "follow", "aerial"]; let view = VIEWS.includes(Q.get("view") || storage.get("view")) ? Q.get("view") || storage.get("view") : "eye";      // rider's eyes, or from above
 let cond = SkiGfx.CONDITIONS[Q.get("cond") || storage.get("cond")] ? (Q.get("cond") || storage.get("cond")) : "bluebird";
 let liftSel = -1, lastLift = -1, autoRide = Q.get("auto") === "1", ap = {}, attractT = 0, stuckT = 0, crowd = null;
 const ICE = { bluebird: 1, golden: 1.15, storm: 0.25 }, CROWD = Q.get("crowd") == null ? 36 : Math.max(0, parseInt(Q.get("crowd"), 10) || 0);
@@ -571,17 +616,27 @@ function saveScore() {
   const old = score.saved ? score.saved.old : bestOf(who);
   if (score.total > old) { storage.set("best." + resortId + "." + who, score.total); score.saved = { who, old }; }
 }
-// Each rider's own clothes: a jacket and a pair of pants, picked on the rider's screen and kept with their name.
-const JACKETS = [["Blaze", "#c4471c"], ["Cherry", "#c81e3a"], ["Sun", "#e0a100"], ["Lime", "#5aa81e"], ["Teal", "#0f8f8a"], ["Sky", "#2a7fd6"], ["Violet", "#7b4fd0"], ["Pink", "#d6479a"], ["White", "#dfe5ec"], ["Black", "#1d2026"]];
-const PANTS = [["Slate", "#222a36"], ["Black", "#14161a"], ["Navy", "#1b2f5c"], ["Olive", "#47532a"], ["Tan", "#9a7b4f"], ["Red", "#8f1d22"], ["Grey", "#7d8794"], ["White", "#d9dee5"]];
-const outfitOf = (name) => { const d = [[0, 0], [5, 1], [3, 2], [7, 6]][Math.max(0, RIDERS.indexOf(name))] || [0, 0], v = /^\d+,\d+$/.test(storage.get("outfit." + name) || "") ? storage.get("outfit." + name).split(",").map(Number) : d; return [JACKETS[v[0]] ? v[0] : d[0], PANTS[v[1]] ? v[1] : d[1]]; };
+// Each rider's own clothes: one whole outfit (jacket and how it is cut, pants, hat, and a knitted scarf that goes with the
+// pants), picked on the rider's screen and kept with their name.
+const OUTFITS = [
+  { name: "Ember", jacket: "#c4471c", pants: "#222a36", accent: "#ede6cc", hat: "#1a6b80", trim: "#ede6cc", style: "stripe" },
+  { name: "Glacier", jacket: "#2a7fd6", pants: "#14161a", accent: "#12305e", hat: "#e0a100", trim: "#eef2f6", style: "block" },
+  { name: "Forest", jacket: "#47532a", pants: "#9a7b4f", accent: "#c9a23a", hat: "#8f1d22", trim: "#ede6cc", style: "anorak" },
+  { name: "Bubblegum", jacket: "#d6479a", pants: "#d9dee5", accent: "#7b4fd0", hat: "#7b4fd0", trim: "#ffffff", style: "block" },
+  { name: "Night", jacket: "#1d2026", pants: "#14161a", accent: "#7ed321", hat: "#7ed321", trim: "#2a2e36", style: "plain" },
+  { name: "Sunrise", jacket: "#e0a100", pants: "#1b2f5c", accent: "#c81e3a", hat: "#c81e3a", trim: "#f4efe0", style: "anorak" },
+  { name: "Snow", jacket: "#dfe5ec", pants: "#0f8f8a", accent: "#0f8f8a", hat: "#0f8f8a", trim: "#ffffff", style: "stripe" },
+  { name: "Plum", jacket: "#5b2a6e", pants: "#7d8794", accent: "#e8a13a", hat: "#e8a13a", trim: "#ede6cc", style: "plain" },
+];
+const outfitOf = (name) => { const d = [0, 1, 2, 3][Math.max(0, RIDERS.indexOf(name))] || 0, m = /^o(\d+)$/.exec(storage.get("outfit." + name) || ""); return m && OUTFITS[+m[1]] ? +m[1] : d; };
 function applyOutfit() {
-  const o = outfitOf(who), hex = (c) => parseInt(c.slice(1), 16);
-  if (gfx) gfx.setOutfit(hex(JACKETS[o[0]][1]), hex(PANTS[o[1]][1]));
-  const row = (id, list, key, sel, label) => { $(id).innerHTML = "<small>" + label + "</small>" + list.map((c, i) => `<button data-${key}="${i}" title="${c[0]}" aria-label="${c[0]} ${label.toLowerCase()}" class="${i === sel ? "sel" : ""}" style="background:${c[1]}"></button>`).join(""); };
-  row("#sw-jacket", JACKETS, "jacket", o[0], "Jacket"); row("#sw-pants", PANTS, "pants", o[1], "Pants");
+  const i = outfitOf(who), o = OUTFITS[i], hex = (c) => parseInt(c.slice(1), 16);
+  if (gfx) gfx.setOutfit(hex(o.jacket), hex(o.pants), { style: o.style, accent: hex(o.accent), hat: hex(o.hat), trim: hex(o.trim), scarf: [hex(o.pants), hex(o.trim)] });
+  // each choice drawn small: hat, jacket in its cut, pants
+  const top = (q) => q.style === "block" ? `linear-gradient(${q.accent} 0 45%, ${q.jacket} 45%)` : q.style === "stripe" ? `linear-gradient(${q.jacket} 0 42%, ${q.accent} 42% 60%, ${q.jacket} 60%)` : q.style === "anorak" ? `linear-gradient(${q.accent} 0 22%, ${q.jacket} 22% 55%, ${q.accent} 55% 85%, ${q.jacket} 85%)` : `linear-gradient(90deg, ${q.jacket} 0 44%, ${q.accent} 44% 56%, ${q.jacket} 56%)`;
+  $("#sw-outfit").innerHTML = OUTFITS.map((q, k) => `<button data-outfit="${k}" aria-label="${q.name} outfit" class="${k === i ? "sel" : ""}"><span class="fit"><i style="background:${q.hat}"></i><i style="background:${top(q)}"></i><i style="background:${q.pants}"></i></span><small>${q.name}</small></button>`).join("");
 }
-function setOutfit(j, p) { const o = outfitOf(who); storage.set("outfit." + who, (j == null ? o[0] : j) + "," + (p == null ? o[1] : p)); applyOutfit(); }
+function setOutfit(i) { storage.set("outfit." + who, "o" + i); applyOutfit(); }
 function setWho(name) {
   if (!RIDERS.includes(name)) return;
   who = name; storage.set("who", who); applyOutfit(); loadRidden(); saveScore(); segs(); drawBoard(); fillResorts();
@@ -767,7 +822,7 @@ const worlds = new Map(), KEEP = 3;
 function getWorld(id) {
   let p = worlds.get(id);
   if (!p) {
-    p = fetch("ski/data/" + id + ".json?v=5c6d9bd8a4").then(r => r.json()).then(data => { const w = C.createWorld(data), W = { world: w, mini: buildMini(w), areas: buildAreas(w), labels: buildLabels(w), ready: true }; p.W = W; return W; });
+    p = fetch("ski/data/" + id + ".json?v=e9ce08c7ea").then(r => r.json()).then(data => { const w = C.createWorld(data), W = { world: w, mini: buildMini(w), areas: buildAreas(w), labels: buildLabels(w), ready: true }; p.W = W; return W; });
     p.catch(() => worlds.delete(id));
   } else worlds.delete(id);
   worlds.set(id, p);                                   // newest last
@@ -789,7 +844,7 @@ async function loadResort(id) {
   loading = true; clearTimeout(staleT);
   document.querySelectorAll(".resort").forEach(el => el.classList.toggle("sel", el.dataset.resort === id));
   const had = worlds.get(id);
-  if (!had || !had.W) { $("#load-text").textContent = "Loading " + RESORTS.find(r => r.id === id).name + "…"; $("#load").classList.add("show"); await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0))); }
+  if ((!had || !had.W) && state !== "splash") { $("#load-text").textContent = "Loading " + RESORTS.find(r => r.id === id).name + "…"; $("#load").classList.add("show"); await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0))); }
   const W = await getWorld(id);
   world = W.world; miniData = W.mini; areas = W.areas; labels = W.labels; resortId = id; storage.set("resort", id); loadRidden(); score = null; stale = true;
   const top = world.lifts.filter(l => l.ridable).sort((a, b) => b.top.y - a.top.y)[0];
@@ -815,15 +870,39 @@ function attract() {                      // the menus' backdrop: an autopilot r
   rider = C.createRider(world, kit, C.dropIn(world, l)); rider.iceScale = ICE[cond]; ap = { seed: Math.floor(Math.random() * 99) }; attractT = 0; stuckT = 0;
   gfx.setWaffle(null); if (gfx.clearTracks) gfx.clearTracks(); score = null;
 }
+// What each mountain is known for, where it is, and the two colours its card is made in.
+const LOOKS = {
+  pico: { st: "VT", known: "Killington's quieter neighbour", a: "#7fd0ff", b: "#0f3352" },
+  sugarbush: { st: "VT", known: "Lincoln Peak and Mt. Ellen", a: "#ffb86b", b: "#4b2610" },
+  breckenridge: { st: "CO", known: "Alpine bowls across five peaks", a: "#c2b0ff", b: "#281c58" },
+  madriver: { st: "VT", known: "Natural trails and the Single Chair", a: "#7ee0a1", b: "#0f3b27" },
+  cochrans: { st: "VT", known: "Raised a family of Olympians", a: "#ffd84d", b: "#4a3a08" },
+  stowe: { st: "VT", known: "Mt. Mansfield, facing Spruce Peak", a: "#ff9aac", b: "#4d1526" },
+  bolton: { st: "VT", known: "Three peaks, and night skiing", a: "#6fe3e0", b: "#0c3d41" },
+  snowbowl: { st: "VT", known: "Middlebury College's own mountain", a: "#b4e070", b: "#27410f" },
+};
+const STAGE = { view: "follow" };           // the rider's screen: the rider stands there, seen as the chosen view would see them
+let INDEX = null;                          // ski/data/index.json: each mountain's numbers and skyline (tools/ski-index.cjs)
+fetch("ski/data/index.json").then(r => r.json()).then(j => { INDEX = j; $("#resorts").innerHTML = ""; fillResorts(); }).catch(() => {});
+function resortCard(r) {
+  const L = LOOKS[r.id] || { st: "", known: r.region, a: "#7fd0ff", b: "#0f3352" }, x = INDEX && INDEX[r.id], best = parseInt(storage.get("best." + r.id + "." + who), 10) || 0;
+  const sky = x ? (lift) => "M0 20 " + x.sky.map((v, i) => "L" + (i + 0.5) + " " + (19 - (v * 15 + lift) * (lift ? 0.9 : 1)).toFixed(2)).join(" ") + " L48 20 Z" : null;
+  const mix = x ? x.byDiff.map((n, d) => n ? `<i style="flex:${n};background:${["#2fbf62", "#3d83ff", "#e8edf4", "#ffcf3f"][d]}"></i>` : "").join("") : "";
+  return `<div class="resort" data-resort="${r.id}" style="--a:${L.a};--b:${L.b}">${ART[r.id] ? `<img src="${ART[r.id].src}" alt="" decoding="async" draggable="false">` : ""}`
+    + (sky ? `<svg class="sky" viewBox="0 0 48 20" preserveAspectRatio="none"><path d="${sky(2.2)}"/><path d="${sky(0)}"/></svg>` : "") + `<div class="st8">${L.st}</div>`
+    + `<div class="body"><div class="nm">${r.tile || r.name.replace(" Ski Area", "")}</div><div class="known">${L.known}</div>`
+    + (x ? `<div class="nums"><span><b>${fmt(x.vertical * FT)}</b>ft vertical</span><span><b>${fmt(x.summit * FT)}</b>ft summit</span><span><b>${x.trails}</b>trails</span><span><b>${x.lifts}</b>lifts</span></div><div class="mixbar" title="easiest to experts only">${mix}</div>` : "")
+    + `<div class="best">${best ? `${who}'s best <b>${fmt(best)}</b>` : r.region}</div></div></div>`;
+}
 function fillResorts() {                   // the mountains to pick from, and the chosen one's numbers
-  if (!$("#resorts").children.length) $("#resorts").innerHTML = RESORTS.map(r => `<div class="resort" data-resort="${r.id}">${ART[r.id] ? `<img src="${ART[r.id].src}" alt="" decoding="async" draggable="false">` : ""}<div class="cap"><div class="nm">${r.name}</div><div class="rg">${r.region}</div></div></div>`).join("");
+  if (!$("#resorts").children.length || $("#resorts").dataset.who !== who) { $("#resorts").innerHTML = RESORTS.map(resortCard).join(""); $("#resorts").dataset.who = who; }
   document.querySelectorAll(".resort").forEach(el => el.classList.toggle("sel", el.dataset.resort === resortId));
   if (!world) return;
   const s = world.stats, best = bestOf(who);
   $("#resort-info").innerHTML = `<b class="rn">${world.name}</b><b>${fmt(s.vertical * FT)} ft</b> vertical · <b>${s.trails}</b> trails · <b>${s.lifts}</b> lifts · summit <b>${fmt(s.summit * FT)} ft</b><br><span class="mix">${s.byDiff.map((n, d) => n ? `<span>${symHTML(d, 14)} ${n}</span>` : "").join("")}</span><br>${who}: <b>${riddenText()}</b>${best ? ` · best run <b>${fmt(best)}</b>` : ""}`;
 }
 function mapMode(on, from) {              // from: the card the map grows out of
-  $("#s-lifts").classList.toggle("map", on);
+  $("#s-lifts").classList.toggle("map", on); $("#lifts-h2").textContent = on ? "Pick your lift" : "Pick your mountain";
   if (on && from && from.animate) {
     const w = $("[data-map=lifts]"), a = from.getBoundingClientRect(), b = w.getBoundingClientRect(), c = (v) => Math.max(0, v).toFixed(0) + "px";
     w.animate([{ clipPath: `inset(${c(a.top - b.top)} ${c(b.right - a.right)} ${c(b.bottom - a.bottom)} ${c(a.left - b.left)} round 18px)`, opacity: 0.4 }, { clipPath: "inset(0px 0px 0px 0px round 18px)", opacity: 1 }], { duration: 340, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
@@ -846,7 +925,7 @@ function drawGear() {
   const r = big.getBoundingClientRect(); if (r.width > 10) { big.width = Math.round(r.width * dpr); big.height = Math.round(r.height * dpr); SkiGear.thumb(big, d.id, kit); }
   if (gfx) gfx.setDesign(kit, d.id);
 }
-function setView(v) { view = v === "aerial" ? "aerial" : "eye"; storage.set("view", view); gfx.setView(view); segs(); }
+function setView(v) { view = VIEWS.includes(v) ? v : "eye"; storage.set("view", view); gfx.setView(view); segs(); }
 function segs() {
   if (!$("#seg-who").children.length) $("#seg-who").innerHTML = RIDERS.map(n => `<button data-who="${n}">${n}</button>`).join("");
   document.querySelectorAll("#seg-who button").forEach(b => b.classList.toggle("sel", b.dataset.who === who));
@@ -859,7 +938,7 @@ function segs() {
 // ------------------------------------------------------------------ screens and runs
 function show(s) {
   state = s;
-  for (const id of ["menu", "lifts", "pause"]) $("#s-" + id).classList.toggle("show", (s === "paused" ? "pause" : s) === id);
+  for (const id of ["menu", "lifts", "pause", "splash"]) $("#s-" + id).classList.toggle("show", (s === "paused" ? "pause" : s) === id);
   $("#hud").classList.toggle("show", s === "ride"); $("#hud").classList.toggle("lift", s === "ride" && !!(rider && rider.lift));
   if (s !== "ride" && audio) audio.quiet();
   if (s === "menu" || s === "lifts") endVisit();
@@ -920,8 +999,9 @@ let liftFast = false, slowMo = 1;
 function setFast(on) { liftFast = !!on; $("#b-ff").classList.toggle("on", liftFast); $("#b-ff").textContent = liftFast ? "Normal speed" : "Faster ››"; }
 function endLift() {                       // off the chair at the top: a fresh run
   const d = rider.lift.drop;
-  rider = C.createRider(world, kit, d); rider.iceScale = ICE[cond]; rider.vx = Math.sin(d.yaw) * 3.2; rider.vz = -Math.cos(d.yaw) * 3.2;
+  rider = C.createRider(world, kit, d); rider.iceScale = ICE[cond]; rider.vx = Math.sin(d.yaw) * C.OFF_GLIDE; rider.vz = -Math.cos(d.yaw) * C.OFF_GLIDE;
   inp.lean = inp.brake = inp.tuck = 0; ap = {}; served = 0; setFast(false); newScore(); show("ride"); firstHint(); drawPocket();
+  if (kit !== "ski") audio.strap();         // the back foot goes into its binding
 }
 // The snowcat. Near a parked one (and not flying past it) the rider can leave their skis and climb in:
 // hold to drive, drag sideways to steer, drag down to back up. Driving it up the hill scores.
@@ -947,6 +1027,7 @@ function fadeThen(fn) { $("#fade").classList.add("show"); setTimeout(() => { fn(
 
 const TAPS = {
   games() {},
+  begin() { if (state !== "splash" || !world) return; audio.start(); gfx.setKit(kit); if (rider) rider.kit = kit; fillLifts(); show("lifts"); },      // off the splash, to the mountains
   quit() { saveRecords(); fillLifts(); show("lifts"); attract(); },       // back to the first screen
   menu() { TAPS.quit(); },
   lifts() { if (loading) return; saveRecords(); fillLifts(); show("lifts"); },
@@ -955,7 +1036,7 @@ const TAPS = {
   drop() { if (liftSel < 0) return; audio.start(); fadeThen(() => dropIn(liftSel, true)); },
   rideup() { if (liftSel < 0) return; audio.start(); fadeThen(() => rideUp(liftSel)); },
   skip() { if (rider && rider.lift) fadeThen(() => { if (rider.lift) endLift(); }); },
-  view() { setView(view === "aerial" ? "eye" : "aerial"); },
+  view() { setView(VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length]); },
   art() { artOn = !artOn; drawArt(); if (!artOn) requestAnimationFrame(() => { maps.lifts.fit(); maps.lifts.invalidate(); }); },
   artp() { artP = !artP; drawArt(); if (!artP) requestAnimationFrame(() => { maps.pause.fit(); maps.pause.center(rider.x, rider.z, maps.pause.kFit * 1.8); }); },
   ff() { if (rider && rider.lift) setFast(!liftFast); },
@@ -978,7 +1059,7 @@ let tapAt = null;
 document.addEventListener("pointerdown", (e) => { tapAt = { x: e.clientX, y: e.clientY }; }, true);
 document.addEventListener("pointerup", (e) => {
   if (tapAt && e.isTrusted && Math.hypot(e.clientX - tapAt.x, e.clientY - tapAt.y) > 12) return;
-  const t = e.target.closest("[data-tap],[data-resort],[data-kit],[data-cond],[data-view],[data-lift],[data-zoom],[data-area],[data-design],[data-who],[data-jacket],[data-pants]"); if (!t) return;
+  const t = e.target.closest("[data-tap],[data-resort],[data-kit],[data-cond],[data-view],[data-lift],[data-zoom],[data-area],[data-design],[data-who],[data-outfit]"); if (!t) return;
   e.preventDefault();
   if (t.dataset.area) { showArea(t.closest("[data-map]").dataset.map, +t.dataset.area); return; }
   if (t.dataset.zoom) { const mv = maps[t.closest("[data-map]").dataset.map]; if (t.dataset.zoom === "fit") mv.fit(); else mv.zoomAt(t.dataset.zoom === "in" ? 1.5 : 1 / 1.5); }
@@ -989,8 +1070,7 @@ document.addEventListener("pointerup", (e) => {
     if (t.dataset.resort !== resortId) loadResort(t.dataset.resort).then(open); else open();
   }
   else if (t.dataset.who) setWho(t.dataset.who);
-  else if (t.dataset.jacket) setOutfit(+t.dataset.jacket, null);
-  else if (t.dataset.pants) setOutfit(null, +t.dataset.pants);
+  else if (t.dataset.outfit) setOutfit(+t.dataset.outfit);
   else if (t.dataset.design) { design[kit] = t.dataset.design; storage.set("design." + kit, design[kit]); drawGear(); }
   else if (t.dataset.kit) { kit = t.dataset.kit; storage.set("kit", kit); segs(); gfx.setKit(kit); rider.kit = kit; }
   else if (t.dataset.view) setView(t.dataset.view);
@@ -1001,7 +1081,7 @@ document.addEventListener("click", (e) => { if (e.target.closest("a[data-tap]"))
 
 // ------------------------------------------------------------------ touch: drag to lean, down to brake, second finger tucks
 const touch = $("#touch"), ring = $("#ring");
-let prim = null, ox = 0, oy = 0, lx = 0, ly = 0; const extra = new Set();
+let prim = null, ox = 0, oy = 0, lx = 0, ly = 0, flick = null, tuckAt = 0; const extra = new Set();
 // On the chair a drag turns the head and leaves it there: all the way round to look back down the line, up and down too.
 const liftLook = { yaw: 0, pitch: 0 };
 const range = () => C.clamp(innerWidth * 0.13, 105, 230);
@@ -1009,7 +1089,7 @@ touch.addEventListener("pointerdown", (e) => {
   if (state !== "ride") return;
   touch.setPointerCapture(e.pointerId);
   if (prim == null) { prim = e.pointerId; ox = lx = e.clientX; oy = ly = e.clientY; held = 1; if (!rider.lift) ringAt(e.clientX); $("#hint").classList.remove("show"); }
-  else { extra.add(e.pointerId); inp.tuck = 1; }
+  else { extra.add(e.pointerId); inp.tuck = 1; tuckAt = performance.now(); }
 });
 touch.addEventListener("pointermove", (e) => {
   if (e.pointerId !== prim) return;
@@ -1020,21 +1100,36 @@ touch.addEventListener("pointermove", (e) => {
   const R = range(); let dx = e.clientX - ox;
   if (dx > R) { ox = e.clientX - R; dx = R; } else if (dx < -R) { ox = e.clientX + R; dx = -R; }
   const l = dx / R; inp.lean = Math.sign(l) * Math.pow(Math.abs(l), 1.2);
-  const dy = e.clientY - oy, flying = rider && rider.air && rider.airT > 0.2;
+  const dy = e.clientY - oy, flying = rider && rider.air && rider.airT > 0.2, now = performance.now();
+  // a quick flick up is a jump: four tenths of the pad's reach inside a quarter of a second
+  if (e.clientY < ly - 0.5) { if (!flick || now - flick.t > 240) flick = { y: ly, t: now }; else if (!flying && flick.y - e.clientY > R * 0.4) { jump(); flick = null; } } else if (e.clientY > ly + 0.5) flick = null;
+  ly = e.clientY;
   if (dy < 0 && !flying) oy = e.clientY;
   inp.up = flying ? C.clamp((-dy - R * 0.25) / (R * 0.7), 0, 1) : 0;
   inp.brake = C.clamp((dy - R * 0.4) / (R * 0.9), 0, 1);
   ringAt(e.clientX);
 });
+function jump() { if (!rider || rider.air || rider.lift || rider.crash || driving) return; inp.pop = 1; const k = ring.querySelector("i"); k.classList.remove("pop"); void k.offsetWidth; k.classList.add("pop"); }
 const lift = (e) => {
   if (e.pointerId === prim) { prim = null; inp.lean = 0; inp.brake = 0; inp.up = 0; held = 0; ring.style.opacity = 0; }
-  else { extra.delete(e.pointerId); if (!extra.size) inp.tuck = 0; }
+  else { extra.delete(e.pointerId); if (!extra.size) { if (inp.tuck && performance.now() - tuckAt > 140) jump(); inp.tuck = 0; } }      // out of a tuck: the legs spring
 };
 touch.addEventListener("pointerup", lift); touch.addEventListener("pointercancel", lift);
-function ringAt(x) { const R = range(); ring.style.opacity = 1; ring.style.width = 2 * R + "px"; ring.style.transform = `translate(${ox - R}px, ${oy - 3}px)`; ring.firstElementChild.nextElementSibling.style.transform = `translateX(${C.clamp(x - ox, -R, R)}px)`; }
+function ringAt(x) { const R = range(); ring.style.opacity = 1; ring.style.width = 2 * R + "px"; ring.style.transform = `translate(${ox - R}px, ${oy - 3}px)`; ring.firstElementChild.nextElementSibling.style.transform = `translate(${C.clamp(x - ox, -R, R)}px, ${Math.round(inp.brake * 26)}px)`; }
+// the bar under the thumb: how far over the board's edge really is, every frame
+function ringEdge() { const u = ring.lastElementChild, R = range(), l = rider && !rider.lift ? rider.lean : 0; u.style.transform = `scaleX(${l < 0 ? -1 : 1})`; u.style.width = Math.abs(l) * R + "px"; }
 const keys = {};
+addEventListener("keydown", (e) => {
+  if (state === "splash") { TAPS.begin(); return; }
+  if (state === "lifts" && !$("#s-lifts").classList.contains("map") && /^(Arrow(Left|Right|Up|Down)|Enter| )$/.test(e.key)) {
+    const cards = [...document.querySelectorAll(".resort")], cur = Math.max(0, cards.findIndex(c => c.classList.contains("key")) >= 0 ? cards.findIndex(c => c.classList.contains("key")) : cards.findIndex(c => c.classList.contains("sel")));
+    if (e.key === "Enter" || e.key === " ") { const t = cards[cur]; if (t && !loading) { const open = () => mapMode(true, t); if (t.dataset.resort !== resortId) loadResort(t.dataset.resort).then(open); else open(); } }
+    else { const n = cards.length, to = e.key === "ArrowLeft" ? cur - 1 : e.key === "ArrowRight" ? cur + 1 : e.key === "ArrowUp" ? cur - 4 : cur + 4; cards.forEach(c => c.classList.remove("key")); cards[(to + n) % n].classList.add("key"); }
+    e.preventDefault(); return;
+  }
+});
 addEventListener("keydown", (e) => { keys[e.key] = 1; if (e.key === "Escape" || e.key === "p") { if (state === "ride") show("paused"); else if (state === "paused") TAPS.resume(); } });
-addEventListener("keyup", (e) => { keys[e.key] = 0; });
+addEventListener("keyup", (e) => { if (keys[e.key] && (e.key === " " || e.key === "ArrowUp" || e.key === "w") && state === "ride") jump(); keys[e.key] = 0; });
 function keyInput() {
   if (prim != null) return;
   const l = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
@@ -1175,8 +1270,49 @@ function hud(dt) {
 }
 
 // ------------------------------------------------------------------ the loop
+// The splash's rider is not ridden, it is flown: a snowboarder laid into long deep carves, at speed, down the steepest wide
+// stretch of trail the mountain has. Where it goes is worked out, not simulated (the middle of the trail, swung from side
+// to side), so it cannot fall, leave the trail or slow down. At the foot of the stretch the picture dips to black and
+// the run starts again from the top.
+let splashRun = null, splashSmooth = 0, splashWait = 0;
+const gfxBuilt = () => !!world && !stale && !loading;      // the mountain is built and on the card, not just fetched
+function splashPick() {
+  let best = null;
+  for (const t of world.trails) {
+    if (t.area || !t.name || t.glade || t.mogul || t.park || t.len < 240 || t.width < 22) continue;
+    const P = []; let d = 0; for (let i = 0; i < t.n; i++) { if (i) d += Math.hypot(t.pts[2 * i] - t.pts[2 * i - 2], t.pts[2 * i + 1] - t.pts[2 * i - 1]); P.push([t.pts[2 * i], t.pts[2 * i + 1], d, world.height(t.pts[2 * i], t.pts[2 * i + 1])]); }
+    for (let i = 0; i < P.length; i++) { if (P[i][2] < 25) continue; let j = i; while (j < P.length - 1 && P[j][2] - P[i][2] < 330 && P[j + 1][2] < d - 25) j++; const len = P[j][2] - P[i][2]; if (len < 200) break;
+      const sc = (P[i][3] - P[j][3]) / len * Math.min(1, t.width / 34); if (!best || sc > best.sc) best = { sc, pts: P.slice(i, j + 1).map(q => [q[0], q[1], q[2] - P[i][2]]), len, width: t.width }; }
+  }
+  return best;
+}
+function splashStep(dt) {
+  if (!splashRun || splashRun.world !== world) { splashRun = splashPick(); if (!splashRun) return false; splashRun.world = world; splashRun.t = 0; splashRun.y = null; if (gfx.clearTracks) gfx.clearTracks(); }
+  const R = splashRun, V = 19, A = Math.min(R.width * 0.3, 8.5), om = Math.sqrt(11.5 / A); R.t += dt;
+  let sd = V * R.t; if (sd > R.len - 4) { R.t = 0; R.y = null; sd = 0; if (gfx.clearTracks) gfx.clearTracks(); }
+  $("#s-splash").classList.toggle("dip", sd > R.len - 26 || sd < 6);
+  let k = 1; while (k < R.pts.length - 1 && R.pts[k][2] < sd) k++; const a = R.pts[k - 1], b = R.pts[k], f = C.clamp((sd - a[2]) / Math.max(1e-3, b[2] - a[2]), 0, 1), L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, tx = (b[0] - a[0]) / L, tz = (b[1] - a[1]) / L;
+  const o = A * Math.sin(om * R.t), vo = A * om * Math.cos(om * R.t), r = rider;
+  r.x = a[0] + (b[0] - a[0]) * f - tz * o; r.z = a[1] + (b[1] - a[1]) * f + tx * o; const y = world.height(r.x, r.z);
+  r.vx = tx * V - tz * vo; r.vz = tz * V + tx * vo; r.vy = R.y == null || !(dt > 0) ? 0 : C.clamp((y - R.y) / dt, -12, 12); R.y = r.y = y; r.speed = Math.hypot(r.vx, r.vz); r.yaw = Math.atan2(r.vx, -r.vz);
+  r.lean = C.clamp(-A * om * om * Math.sin(om * R.t) / 12, -1, 1); r.spray = Math.min(1, Math.abs(r.lean) * 1.15); r.gLat = r.lean; r.brake = 0; r.tuck = 0; r.air = false; r.airT = 0; r.crash = null; r.impact = 0; r.bump = 0; r.kit = "board";
+  const N = world.normal(r.x, r.z, {}); r.nx = N.x; r.ny = N.y; r.nz = N.z; r.groom = Math.min(0.55, world.groomAt(r.x, r.z)); r.ice = 0;
+  return true;
+}
 function step(dt) {
   const menu = state !== "ride";
+  if (state === "splash" && rider) {
+    if (rider.kit !== "board") gfx.setKit("board");
+    // the picture is held back until it runs smoothly: no first frames of a scene still being put together
+    if (!$("#s-splash").classList.contains("live")) { splashWait += dt; splashSmooth = dt < 0.055 ? splashSmooth + 1 : 0; if (gfxBuilt() && (splashSmooth > 30 || splashWait > 9)) $("#s-splash").classList.add("live"); }
+    if (splashStep(dt)) { if (crowd) C.stepCrowd(world, crowd, rider, dt); return; }
+  }
+  if (state === "menu" && rider && !visit) {            // on the rider's screen nobody is riding: they stand at the top, to be looked at
+    if (!step.staged) { step.staged = true; const l = world.lifts[liftSel] || ridable()[0]; if (l) { rider = C.createRider(world, kit, C.dropIn(world, l)); rider.iceScale = ICE[cond]; if (gfx.clearTracks) gfx.clearTracks(); } }
+    const N = world.normal(rider.x, rider.z, {}); rider.vx = rider.vy = rider.vz = 0; rider.speed = 0; rider.lean = 0; rider.spray = 0; rider.air = false; rider.crash = null; rider.brake = 0; rider.kit = kit;
+    rider.y = world.height(rider.x, rider.z); rider.nx = N.x; rider.ny = N.y; rider.nz = N.z; rider.groom = world.groomAt(rider.x, rider.z); return;
+  }
+  step.staged = false;
   if (visit) { visit.t += dt; if (crowd) C.stepCrowd(world, crowd, rider, dt); return; }
   let i = inp;
   if (menu || autoRide) { i = C.autopilot(world, rider, ap, dt); if (menu) i.brake = Math.max(i.brake, rider.speed > 12 ? 0.4 : 0); }
@@ -1188,7 +1324,11 @@ function step(dt) {
     liftLook.yaw = Math.atan2(Math.sin(liftLook.yaw), Math.cos(liftLook.yaw)); if (home < 1) { liftLook.yaw *= Math.pow(home, dt * 6); liftLook.pitch *= Math.pow(home, dt * 6); }
     C.stepLift(world, L, dt, time, liftLook);
     rider.x = L.cam.x; rider.z = L.cam.z; rider.y = L.cam.y - 1.65; rider.yaw = L.cam.yaw;
-    if (ph !== L.phase && (L.phase === "ride1" || L.phase === "off")) audio.clunk();
+    if (L.sat && !L.satSaid) { L.satSaid = true; audio.clunk(); }                        // the seat arriving under the rider
+    if (ph !== L.phase && L.phase === "off") { audio.clunk(); audio.scrape(0.9); }       // standing up: the chair let go of, the base on the ramp
+    if (L.phase === "load" && L.steps !== L.stepWas) { if (L.stepWas != null) audio.scrape(0.45); L.stepWas = L.steps; }      // each push up to the board
+    if ((L.barWas || 0) < 0.97 !== L.bar < 0.97 && L.phase !== "off") audio.clunk();      // the bar coming down on to its stops, and lifting off them at the top
+    L.barWas = L.bar;
     if (crowd) C.stepCrowd(world, crowd, rider, dt);
     audio.update(4, 0, false, 1, 0);
     if (L.done) endLift();
@@ -1205,13 +1345,18 @@ function step(dt) {
   }
   if (!rider.air) inp.up = 0;
   let ev = C.stepRider(world, rider, i, dt);
+  if (inp.pop) { inp.pop = 0; if (rider.air && audio.pop) audio.pop(); }
+  // a tree going by close and fast is heard going by, on its own side
+  if (!menu && rider.speed > 9 && !rider.crash) { const t = world.treeHit(rider.x, rider.z, 3.6), id = t ? Math.round(t.x * 7 + t.z * 13) : 0;
+    if (t && id !== step.tree) { const fx = Math.sin(rider.yaw), fz = -Math.cos(rider.yaw); audio.whoosh((t.x - rider.x) * -fz + (t.z - rider.z) * fx > 0 ? 0.8 : -0.8, Math.min(1, rider.speed / 26)); } step.tree = id; }
+  ringEdge();
   if (crowd && C.stepCrowd(world, crowd, rider, dt)) ev = "crash";
   if (!menu && !autoRide && score) C.stepScore(world, rider, score, dt, crowd);
   if (!menu && race) { const re = C.stepRace(world, rider, race, dt); if (re) raceEvent(re); raceFrame(); }
   if (!menu) {
     if (ev === "crash") audio.crash();
     if (rider.impact > 3.5 && !step.landed) { audio.land(rider.impact); step.landed = true; } else if (rider.impact < 1) step.landed = false;
-    audio.update(rider.speed, rider.spray, !rider.air && !rider.crash, rider.groom, rider.ice);
+    audio.update(rider.speed, rider.spray, !rider.air && !rider.crash, rider.groom, rider.ice, rider);
   } else {
     attractT += dt; stuckT = rider.speed < 1.2 ? stuckT + dt : 0;
     if (attractT > 150 || stuckT > 6 || rider.stats.falls > 1 || (rider.atLift >= 0 && rider.stats.vert > 60)) attract();
@@ -1225,7 +1370,7 @@ function soundScene() {
     if (visit) s.cabin = Math.min(1, visit.t / C.CABIN.walk);
     else if (rider.lift) {
       const L = rider.lift, ln = L.line, cs = L.chair.s || 0; s.lift = 1; s.station = L.phase === "load" ? 1 : Math.max(0, 1 - cs / 45, 1 - (ln.len - cs) / 45);
-      if (L.phase !== "load" && L.sndS != null) for (const p of ln.pts) if (!p.station && L.sndS < p.s && cs >= p.s) audio.tower();
+      if (L.phase !== "load" && L.sndS != null) for (const p of ln.pts) if (!p.station && L.sndS + 13 < p.s && cs + 13 >= p.s) audio.tower();      // the recording builds for a few seconds to the wheels themselves
       L.sndS = cs;
     } else if (driving) s.cat = 0.2 + 0.8 * Math.min(1, Math.abs(driving.speed) / 5);
     else if (crowd) {
@@ -1248,7 +1393,7 @@ function frame(now) {
   slowMo += (slowTo - slowMo) * (1 - Math.exp(-dt * (slowTo < 1 ? 9 : 14))); dt *= slowMo; $("#hud").classList.toggle("slow", slowMo < 0.8);
   time += dt;
   step(dt); soundScene();
-  gfx.menu = state !== "ride";
+  gfx.menu = state !== "ride"; gfx.splash = state === "splash"; STAGE.view = view; gfx.stage = state === "menu" ? STAGE : null;
   gfx.frame(rider, dt, time);
   if (state === "ride") { $("#hud").classList.toggle("lift", !!rider.lift); hud(dt); }
 }
@@ -1265,7 +1410,11 @@ addEventListener("resize", () => { gfx.resize(innerWidth, innerHeight); if (area
   if (Q.get("scale")) gfx.setScale(parseFloat(Q.get("scale")));
   audio = SkiAudio.create(storage.get("muted") === "1"); $("#b-mute").textContent = audio.muted ? "🔇" : "🔊";
   segs(); fillResorts();
-  await loadResort(resortId); build3D(); show("lifts"); if (Q.get("resort")) mapMode(true);    // an address that names a mountain opens on its map
+  // The first screen is the splash, over the mountain itself; an address that names a mountain (or says splash=0) skips it and opens on that mountain's map.
+  const splash = !Q.get("resort") && Q.get("splash") !== "0";
+  if (splash) show("splash"); else $("#load").classList.add("show");
+  await loadResort(resortId); build3D(); if (!splash) show("lifts");
+  (async () => { for (const r of RESORTS) { const a = ART[r.id]; if (!a) continue; try { const im = new Image(); im.decoding = "async"; im.src = a.src; await im.decode(); } catch (e) {} } fillResorts(); for (const im of document.querySelectorAll("#resorts img")) try { await im.decode(); } catch (e) {} })(); if (Q.get("resort")) mapMode(true);
   if (autoRide) { const l = world.lifts.find(l => l.ridable && l.name === Q.get("lift")); dropIn(l ? l.idx : liftSel); }
   if (Q.get("hud") === "0") $("#hud").style.display = "none";
   requestAnimationFrame(frame);

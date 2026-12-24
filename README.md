@@ -5,7 +5,9 @@ Sugarbush, Mad River Glen, Stowe, Bolton Valley, Cochran's and the Middlebury Sn
 Colorado. Ride the chair up, pick a
 trail, carve, jump and spin, stop for a waffle, or hop in the snowcat and drive it up the hill.
 
-Touch or mouse: drag sideways to turn, drag down to brake, hold to tuck. In the air, swipe to spin or flip.
+Touch or mouse: drag sideways to turn, drag down to brake, flick up to jump, hold a second finger to tuck. In the
+air, swipe to spin or flip. Pick a snowboard or skis, one of eight outfits, and a view: the rider's own eyes, a
+camera following close behind, or from above.
 
 On a phone, open it in the browser and choose "Add to Home Screen": it then opens full screen from its
 own icon. Hold the phone sideways.
