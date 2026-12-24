@@ -1,4 +1,4 @@
-// First Tracks: the player's own figure, seen in the follow view and from above.
+// Vermont Freshies: the player's own figure, seen in the follow view and from above.
 // The body is a rigged model (rider/rider.gltf: Quaternius's Universal Base Characters, CC0; see
 // rider/README.txt). This file dresses it for the snow and stands it on the board or skis:
 //   - the body's skin is split into head, jacket, trousers, mitts and boots; the clothed parts are

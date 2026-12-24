@@ -1,4 +1,4 @@
-First Tracks: the recordings behind the game's sound. Every one is public domain or CC0, so each may be
+Vermont Freshies: the recordings behind the game's sound. Every one is public domain or CC0, so each may be
 used, changed and sold without a credit; the credits are given anyway.
 
 From Freesound (freesound.org), each released under CC0 1.0:

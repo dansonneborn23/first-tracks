@@ -1,4 +1,4 @@
-// First Tracks: the boards and skis a rider can pick. One list of designs, painted the same way for
+// Vermont Freshies: the boards and skis a rider can pick. One list of designs, painted the same way for
 // the picker on the menu and for the top sheet under the rider's feet (ski-gfx.js).
 //
 // A design is drawn in "sheet units": the sheet is 100 wide and L long (400 for a board, 1480 for a
@@ -66,7 +66,7 @@
         c.beginPath(); c.arc(50, sy, 20, 0, 7); c.fillStyle = "#fff3cf"; c.fill();
         ridge(c, L * 0.53, 30, 11, "#8a4484", L); ridge(c, L * 0.58, 22, 23, "#5a2f6e", L); ridge(c, L * 0.635, 15, 37, "#33204f", L);
         firs(c, L * 0.665, 13, 5, "#17102c", 9, 20); c.fillStyle = grad(c, L * 0.66, L, [[0, "#17102c"], [1, "#0c0818"]]); c.fillRect(0, L * 0.665, 100, L);
-        along(c, "FIRST TRACKS", 50, L * 0.81, 15, "#ffd9a0", { space: 4 });
+        along(c, "VT FRESHIES", 50, L * 0.81, 15, "#ffd9a0", { space: 4 });
         c.fillStyle = "#ff934a"; c.fillRect(0, L * 0.925, 100, 2.2); c.fillStyle = "#d2477a"; c.fillRect(0, L * 0.925 + 4.4, 100, 1.2);
       },
     },
@@ -113,7 +113,7 @@
         }
         const [px, py] = peaks[0]; c.beginPath(); c.moveTo(px, py - 5); c.lineTo(px + 4.4, py + 3.4); c.lineTo(px - 4.4, py + 3.4); c.closePath(); c.fillStyle = "#ff6a1f"; c.fill();
         c.fillStyle = "#fff"; c.font = "700 6.5px 'Segoe UI', Arial, sans-serif"; c.textAlign = "left"; c.fillText("3,957 FT", Math.min(60, px + 7), py + 2.5);
-        c.save(); c.translate(0, L * 0.64); c.transform(1, -0.34, 0, 1, 0, 0); c.fillStyle = "#ff6a1f"; c.fillRect(-5, 0, 110, 17); c.fillStyle = "#082329"; c.fillRect(-5, 20, 110, 2.2); c.fillStyle = "#082329"; c.font = "800 10px 'Segoe UI', Arial, sans-serif"; c.textAlign = "center"; c.fillText("FIRST  TRACKS", 50, 12.3); c.restore();
+        c.save(); c.translate(0, L * 0.64); c.transform(1, -0.34, 0, 1, 0, 0); c.fillStyle = "#ff6a1f"; c.fillRect(-5, 0, 110, 17); c.fillStyle = "#082329"; c.fillRect(-5, 20, 110, 2.2); c.fillStyle = "#082329"; c.font = "800 10px 'Segoe UI', Arial, sans-serif"; c.textAlign = "center"; c.fillText("VT  FRESHIES", 50, 12.3); c.restore();
         c.fillStyle = "#ff6a1f"; c.fillRect(0, 0, 100, L * 0.03);
         diamond(c, 42, L * 0.925, 7.5, "#0b0b0d", "#fff"); diamond(c, 58, L * 0.925, 7.5, "#0b0b0d", "#fff");
       },
@@ -128,7 +128,7 @@
         c.fillStyle = "#18222e"; c.beginPath(); c.moveTo(-1, -1); c.lineTo(101, -1); c.lineTo(101, L * 0.075 + 20); c.lineTo(50, L * 0.075 - 14); c.lineTo(-1, L * 0.075 + 20); c.closePath(); c.fill();
         c.fillRect(0, L * 0.86, 100, L); c.fillStyle = "#f2b134"; c.fillRect(0, L * 0.86 - 5, 100, 2.4); c.fillStyle = "#d7263d"; c.fillRect(0, L * 0.86 - 9.5, 100, 2.4);
         c.beginPath(); c.arc(50, L * 0.125 + 20, 13, 0, 7); c.fillStyle = "#18222e"; c.fill(); c.fillStyle = "#f3ead7"; c.font = "italic 900 13px Georgia, serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("FT", 49.5, L * 0.125 + 20.6); c.textBaseline = "alphabetic";
-        label(c, kind, "FIRST TRACKS '85", L * 0.93, 9, "#f3ead7", { space: 2.5, font: "italic 900 " });
+        label(c, kind, "VT FRESHIES '85", L * 0.93, 9, "#f3ead7", { space: 2.5, font: "italic 900 " });
         const r = rng(4); c.fillStyle = "rgba(24,34,46,0.05)"; for (let i = 0; i < 500; i++) c.fillRect(r() * 100, r() * L, 0.7, 0.7);
       },
     },

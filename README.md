@@ -1,4 +1,4 @@
-# First Tracks
+# Vermont Freshies
 
 A first-person ski and snowboard game that runs in the browser, on the real trails and lifts of Pico,
 Sugarbush, Mad River Glen, Stowe, Bolton Valley, Cochran's and the Middlebury Snow Bowl in Vermont and Breckenridge in

@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <title>First Tracks</title>
+  <title>Vermont Freshies</title>
   <link rel="icon" href="icon-192.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icon-180.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="First Tracks">
+  <meta name="apple-mobile-web-app-title" content="Vermont Freshies">
   <meta name="theme-color" content="#0b1220">
-  <!-- First Tracks: a first-person ski and snowboard game on the real trails of Pico, Sugarbush and
+  <!-- Vermont Freshies: a first-person ski and snowboard game on the real trails of Pico, Sugarbush and
        Breckenridge. This page is the menus, the HUD, the trail map, the touch input and the game
        loop. The world and physics are ski/ski-core.js, the picture is ski/ski-gfx.js, the sound is
        ski/ski-audio.js, and the resort data is baked by tools/ski-bake.cjs into ski/data/.
@@ -59,6 +59,9 @@
     #s-splash .sb { font-size: clamp(15px, 2.3vh, 22px); color: #dbe6f3; font-weight: 500; opacity: 0; animation: spin 1.4s ease 2.1s forwards; }
     #s-splash .go { position: absolute; right: 7vw; bottom: 21vh; font-size: clamp(14px, 2vh, 19px); letter-spacing: 0.3em; text-transform: uppercase; font-weight: 700; opacity: 0; animation: spin 1s ease 3s forwards, sppulse 2.4s ease-in-out 4s infinite; }
     #s-splash .go i { display: inline-block; width: 11px; height: 11px; border-right: 3px solid #fff; border-bottom: 3px solid #fff; transform: rotate(-45deg); margin-left: 12px; }
+    #s-splash .at { position: absolute; right: 7vw; top: 15vh; text-align: right; text-shadow: 0 2px 18px rgba(0, 0, 0, 0.7); opacity: 0; transition: opacity 1.2s ease 0.8s; } #s-splash.live .at.on { opacity: 1; } #s-splash.live.dip .at { opacity: 0; transition: opacity 0.3s ease; }
+    #s-splash .at .mt { font-size: clamp(12px, 1.7vh, 16px); letter-spacing: 0.4em; text-transform: uppercase; color: var(--ice); font-weight: 700; margin-right: -0.4em; }
+    #s-splash .at .tr { margin-top: 0.5vh; font-size: clamp(20px, 3.6vh, 36px); font-weight: 800; letter-spacing: -0.01em; } #s-splash .at .df { margin-top: 0.3vh; font-size: clamp(11px, 1.5vh, 14px); letter-spacing: 0.22em; text-transform: uppercase; color: rgba(255, 255, 255, 0.6); }
     #s-splash .cr { position: absolute; left: 0; right: 0; bottom: 0; height: 11vh; display: flex; align-items: center; justify-content: center; font-size: 12.5px; letter-spacing: 0.18em; text-transform: uppercase; color: rgba(255, 255, 255, 0.42); }
     @keyframes spin { to { opacity: 1; } } @keyframes spup { to { opacity: 1; transform: none; } } @keyframes spln { to { width: min(34vw, 420px); } } @keyframes sppulse { 50% { opacity: 0.45; } }
     .resort { position: relative; border-radius: 18px; overflow: hidden; background: var(--b, #0b1220); border: 3px solid transparent; cursor: pointer; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); opacity: 0.82; transition: opacity 0.2s, border-color 0.2s; }
@@ -140,7 +143,7 @@
     #stats { position: absolute; left: 26px; bottom: 26px; padding: 12px 18px; display: flex; gap: 22px; font-variant-numeric: tabular-nums; }
     #stats div { font-size: 22px; font-weight: 750; }
     #stats small { display: block; font-size: 10.5px; letter-spacing: 0.2em; color: var(--dim); font-weight: 700; }
-    #mini { position: absolute; right: 26px; bottom: 26px; width: 196px; height: 196px; border-radius: 50%; overflow: hidden; border: 2px solid rgba(255, 255, 255, 0.5); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45); }
+    #mini { position: absolute; right: 26px; bottom: 26px; width: 196px; height: 196px; border-radius: 50%; overflow: hidden; border: 2px solid rgba(255, 255, 255, 0.5); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45); pointer-events: auto; cursor: pointer; }
     #mini canvas { width: 100%; height: 100%; display: block; }
     .hbtn { position: absolute; top: 20px; width: 54px; height: 54px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 22px; pointer-events: auto; cursor: pointer; color: var(--text); }
     #b-home { left: 20px; } #b-pause { right: 20px; } #b-mute { right: 84px; } #b-view { right: 148px; }
@@ -231,16 +234,16 @@
     #turn { display: none; position: fixed; inset: 0; z-index: 999; background: #0b1220; color: #e8eef6; align-items: center; justify-content: center; text-align: center; padding: 32px; font: 700 22px "Segoe UI", system-ui, sans-serif; line-height: 1.5; }
     @media (orientation: portrait) and (max-width: 820px) { #turn { display: flex; } }
   </style>
-  <script src="vendor/three.min.js?v=e9ce08c7ea"></script>
-  <script src="ski/ski-core.js?v=e9ce08c7ea"></script>
-  <script src="ski/ski-gear.js?v=e9ce08c7ea"></script>
-  <script src="vendor/GLTFLoader.js?v=e9ce08c7ea"></script>
-  <script src="ski/ski-rider.js?v=e9ce08c7ea"></script>
-  <script src="ski/ski-gfx.js?v=e9ce08c7ea"></script>
-  <script src="ski/ski-audio.js?v=e9ce08c7ea"></script>
+  <script src="vendor/three.min.js?v=3d15863b03"></script>
+  <script src="ski/ski-core.js?v=3d15863b03"></script>
+  <script src="ski/ski-gear.js?v=3d15863b03"></script>
+  <script src="vendor/GLTFLoader.js?v=3d15863b03"></script>
+  <script src="ski/ski-rider.js?v=3d15863b03"></script>
+  <script src="ski/ski-gfx.js?v=3d15863b03"></script>
+  <script src="ski/ski-audio.js?v=3d15863b03"></script>
 </head>
 <body>
-  <div id="turn">Turn your phone sideways<br>to ride First Tracks</div>
+  <div id="turn">Turn your phone sideways<br>to ride Vermont Freshies</div>
   <canvas id="gl"></canvas>
   <div id="touch"></div>
 
@@ -260,7 +263,7 @@
       <div><small>TOP</small><span id="st-top">0</span> mph</div>
       <div><small>TIME</small><span id="st-time">0:00</span></div>
     </div>
-    <div id="mini"><canvas id="mini-cv" width="392" height="392"></canvas></div>
+    <div id="mini" data-tap="pause" title="Trail map"><canvas id="mini-cv" width="392" height="392"></canvas></div>
     <div id="ring"><b></b><i></i><u></u></div>
     <div id="hint" class="glass">Drag left and right to carve · down to brake · flick up to jump · second finger to tuck</div>
     <div id="wipe">WIPEOUT</div>
@@ -291,7 +294,7 @@
 
   <div class="screen shade" id="s-menu">
     <div class="col">
-      <div><div class="eyebrow" id="menu-where">First Tracks</div><h1>Your rider</h1></div>
+      <div><div class="eyebrow" id="menu-where">Vermont Freshies</div><h1>Your rider</h1></div>
       <div><div class="seg" id="seg-who"></div></div>
       <div><div class="label">Ride</div><div class="seg" id="seg-kit"><button data-kit="board">Snowboard</button><button data-kit="ski">Skis</button></div>
         <div class="gear"><canvas id="gear-big"></canvas><div class="gname"><b id="gear-name"></b><span id="gear-note"></span></div><div class="chips" id="chips"></div></div></div>
@@ -305,7 +308,8 @@
 
   <div class="screen" id="s-splash" data-tap="begin">
     <div class="bar t"></div><div class="bar b"></div>
-    <div class="ttl"><div class="ey">Eight mountains · one first chair</div><h1>First<br>Tracks</h1><div class="ln"></div><div class="sb">Ride the real trails of Vermont.</div></div>
+    <div class="ttl"><div class="ey">Eight mountains · one first chair</div><h1>Vermont<br>Freshies</h1><div class="ln"></div><div class="sb">Ski &amp; Ride the Real Vermont</div></div>
+    <div class="at" id="splash-at"><div class="mt"></div><div class="tr"></div><div class="df"></div></div>
     <div class="go">Tap to drop in<i></i></div>
     <div class="cr">Snowboard or skis · real lifts · real trail maps</div>
   </div>
@@ -315,7 +319,7 @@
     <div class="mapwrap" data-map="lifts"><canvas id="map-lifts"></canvas><div class="art" id="art"><img alt=""><svg viewBox="0 0 1000 776" preserveAspectRatio="xMidYMid meet"></svg></div><button class="b-art" id="b-art" data-tap="art"></button><div class="areas"></div><div class="zoom"><button data-zoom="in">+</button><button data-zoom="out">−</button><button data-zoom="fit">⤢</button></div><div class="maphint" style="top:auto;bottom:62px">Tap a lift on the map or in the list</div></div>
     <div class="side">
       
-      <div class="ttl"><div class="eyebrow" id="lifts-eyebrow">First Tracks</div><h2 id="lifts-h2">Pick your mountain</h2></div>
+      <div class="ttl"><div class="eyebrow" id="lifts-eyebrow">Vermont Freshies</div><h2 id="lifts-h2">Pick your mountain</h2></div>
       <div class="sub" id="resort-info"></div>
       <div class="legend" id="legend"></div>
       <div class="liftrow"><div class="label" style="margin:0">Which lift?</div><button data-tap="mapmode" id="b-mapmode">Trail map ›</button></div>
@@ -822,7 +826,7 @@ const worlds = new Map(), KEEP = 3;
 function getWorld(id) {
   let p = worlds.get(id);
   if (!p) {
-    p = fetch("ski/data/" + id + ".json?v=e9ce08c7ea").then(r => r.json()).then(data => { const w = C.createWorld(data), W = { world: w, mini: buildMini(w), areas: buildAreas(w), labels: buildLabels(w), ready: true }; p.W = W; return W; });
+    p = fetch("ski/data/" + id + ".json?v=3d15863b03").then(r => r.json()).then(data => { const w = C.createWorld(data), W = { world: w, mini: buildMini(w), areas: buildAreas(w), labels: buildLabels(w), ready: true }; p.W = W; return W; });
     p.catch(() => worlds.delete(id));
   } else worlds.delete(id);
   worlds.set(id, p);                                   // newest last
@@ -860,7 +864,7 @@ async function loadResort(id) {
 }
 function build3D() {
   clearTimeout(staleT); if (!stale) return;
-  gfx.setWorld(world, { kit, condition: cond });
+  gfx.setWorld(world, { kit, condition: state === "splash" ? "golden" : cond });      /* the splash is always shot in golden hour */
   crowd = C.createCrowd(world, CROWD, 1 + Math.floor(Math.random() * 1e6)); gfx.crowd = crowd;
   stale = false; attract(); last = performance.now();
 }
@@ -1027,7 +1031,7 @@ function fadeThen(fn) { $("#fade").classList.add("show"); setTimeout(() => { fn(
 
 const TAPS = {
   games() {},
-  begin() { if (state !== "splash" || !world) return; audio.start(); gfx.setKit(kit); if (rider) rider.kit = kit; fillLifts(); show("lifts"); },      // off the splash, to the mountains
+  begin() { if (state !== "splash" || !world) return; audio.start(); if (gfx.condition !== cond) gfx.setCondition(cond); gfx.setKit(kit); if (rider) rider.kit = kit; fillLifts(); show("lifts"); },      // off the splash, to the mountains
   quit() { saveRecords(); fillLifts(); show("lifts"); attract(); },       // back to the first screen
   menu() { TAPS.quit(); },
   lifts() { if (loading) return; saveRecords(); fillLifts(); show("lifts"); },
@@ -1274,22 +1278,29 @@ function hud(dt) {
 // stretch of trail the mountain has. Where it goes is worked out, not simulated (the middle of the trail, swung from side
 // to side), so it cannot fall, leave the trail or slow down. At the foot of the stretch the picture dips to black and
 // the run starts again from the top.
-let splashRun = null, splashSmooth = 0, splashWait = 0;
+let splashRun = null, splashList = null, splashIdx = 0, splashSmooth = 0, splashWait = 0;
 const gfxBuilt = () => !!world && !stale && !loading;      // the mountain is built and on the card, not just fetched
-function splashPick() {
-  let best = null;
-  for (const t of world.trails) {
+function splashPick() {      /* the best stretch of each trail, steepest first: the splash goes round the top four */
+  const byName = new Map();
+  for (const t of world.trails) { let best = null;
     if (t.area || !t.name || t.glade || t.mogul || t.park || t.len < 240 || t.width < 22) continue;
     const P = []; let d = 0; for (let i = 0; i < t.n; i++) { if (i) d += Math.hypot(t.pts[2 * i] - t.pts[2 * i - 2], t.pts[2 * i + 1] - t.pts[2 * i - 1]); P.push([t.pts[2 * i], t.pts[2 * i + 1], d, world.height(t.pts[2 * i], t.pts[2 * i + 1])]); }
     for (let i = 0; i < P.length; i++) { if (P[i][2] < 25) continue; let j = i; while (j < P.length - 1 && P[j][2] - P[i][2] < 330 && P[j + 1][2] < d - 25) j++; const len = P[j][2] - P[i][2]; if (len < 200) break;
-      const sc = (P[i][3] - P[j][3]) / len * Math.min(1, t.width / 34); if (!best || sc > best.sc) best = { sc, pts: P.slice(i, j + 1).map(q => [q[0], q[1], q[2] - P[i][2]]), len, width: t.width }; }
+      const sc = (P[i][3] - P[j][3]) / len * Math.min(1, t.width / 34); if (!best || sc > best.sc) best = { sc, pts: P.slice(i, j + 1).map(q => [q[0], q[1], q[2] - P[i][2]]), len, width: t.width, name: t.name, diff: t.diff }; }
+    if (best && (!byName.has(t.name) || byName.get(t.name).sc < best.sc)) byName.set(t.name, best);
   }
-  return best;
+  const all = [...byName.values()].sort((a, b) => b.sc - a.sc);
+  return all.filter(r => r.sc > all[0].sc * 0.5).slice(0, 4);
+}
+function splashStart() {
+  splashRun = splashList[splashIdx % splashList.length]; splashRun.world = world; splashRun.t = 0; splashRun.y = null; if (gfx.clearTracks) gfx.clearTracks();
+  const at = $("#splash-at"), m = RESORTS.find(q => q.id === resortId); at.querySelector(".mt").textContent = m ? m.name : ""; at.querySelector(".tr").textContent = splashRun.name; at.querySelector(".df").textContent = C.DIFF_NAME[splashRun.diff] || ""; at.classList.add("on");
 }
 function splashStep(dt) {
-  if (!splashRun || splashRun.world !== world) { splashRun = splashPick(); if (!splashRun) return false; splashRun.world = world; splashRun.t = 0; splashRun.y = null; if (gfx.clearTracks) gfx.clearTracks(); }
+  if (!splashRun || splashRun.world !== world) { splashList = splashPick(); if (!splashList.length) return false; splashIdx = 0; splashStart(); }
+  if (19 * (splashRun.t + dt) > splashRun.len - 4) { splashIdx++; splashStart(); }      /* foot of the stretch, in the dark: on to the next trail */
   const R = splashRun, V = 19, A = Math.min(R.width * 0.3, 8.5), om = Math.sqrt(11.5 / A); R.t += dt;
-  let sd = V * R.t; if (sd > R.len - 4) { R.t = 0; R.y = null; sd = 0; if (gfx.clearTracks) gfx.clearTracks(); }
+  const sd = V * R.t;
   $("#s-splash").classList.toggle("dip", sd > R.len - 26 || sd < 6);
   let k = 1; while (k < R.pts.length - 1 && R.pts[k][2] < sd) k++; const a = R.pts[k - 1], b = R.pts[k], f = C.clamp((sd - a[2]) / Math.max(1e-3, b[2] - a[2]), 0, 1), L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, tx = (b[0] - a[0]) / L, tz = (b[1] - a[1]) / L;
   const o = A * Math.sin(om * R.t), vo = A * om * Math.cos(om * R.t), r = rider;

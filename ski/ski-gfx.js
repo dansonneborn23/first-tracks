@@ -2355,7 +2355,7 @@
 
       // hold the frame rate by trading resolution
       frameMs += (Math.min(100, dt * 1000) - frameMs) * 0.05; g.fps = 1000 / frameMs; g.cpuMs = performance.now() - t0;
-      if (g.autoScale && !g.menu && !g.visit) {
+      if (g.autoScale && (!g.menu || g.splash) && !g.visit) {      /* the splash moves like a ride, so it trades resolution like one */
         if (frameMs > 21) { slowT += dt; fastT = 0; } else if (frameMs < 17.2) { fastT += dt; slowT = 0; } else slowT = fastT = 0;
         if (slowT > 1.5 && scale > 0.55) { scale = Math.max(0.55, scale - 0.1); slowT = 0; targets(); }
         else if (fastT > 8 && scale < 1) { scale = Math.min(1, scale + 0.1); fastT = 0; targets(); }
